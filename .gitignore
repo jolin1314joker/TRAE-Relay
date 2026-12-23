@@ -1,0 +1,14 @@
+build/
+dist/
+config.json
+auth/
+logs/
+usage/
+responses_sessions.json
+*.dpapi
+flows.jsonl
+*.flow
+*.har
+*.jsonl
+trae-profiles/
+*.tmp

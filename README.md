@@ -1,0 +1,138 @@
+<div align="center">
+  <img src="docs/images/logo.png" width="112" height="112" alt="TRAE-Relay Icon" />
+  <h1>TRAE-Relay</h1>
+  <p>
+    <strong>基于 Apple HIG 的 Windows 原生 Trae 本地反代工具，支持 TXT 直导、多开与本机注入</strong><br />
+    <em>Native Windows OpenAI-compatible local relay for Trae CN with Apple HIG UI, TXT import, multi-instance launch &amp; desktop injection</em>
+  </p>
+
+  [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11_x64-007AFF.svg?style=flat-square)](https://github.com/jolin1314joker/TRAE-Relay)
+  [![C++](https://img.shields.io/badge/C%2B%2B-20-007AFF.svg?style=flat-square)](https://isocpp.org/)
+  [![UI](https://img.shields.io/badge/UI-Direct2D_%2F_Apple_HIG-34C759.svg?style=flat-square)](https://developer.apple.com/design/human-interface-guidelines)
+  [![GitHub Release](https://img.shields.io/github/v/release/jolin1314joker/TRAE-Relay?style=flat-square&color=007AFF)](https://github.com/jolin1314joker/TRAE-Relay/releases)
+</div>
+
+---
+
+> [!CAUTION]
+> **🚫 抵制 Anthropic / Boycott Anthropic**
+>
+> [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-D93025?style=for-the-badge)](./LICENSE) [![Boycott Anthropic](https://img.shields.io/badge/Boycott-Anthropic-D93025?style=for-the-badge)](https://github.com/the-shop/mitnc)
+>
+> **中文**：鉴于 Anthropic 在限制公众与开源社区开展 AI 研究的同时保留其内部不受限研究模型，本仓库的原创代码与文档部分采用 [`MITNC-1.0`](./LICENSE)（MIT + NO CLAUDE License）协议并明确抵制 Anthropic, PBC 及其关联方。**禁止 Anthropic 及其关联方（包括 Claude、ClaudeBot 及相关抓取、训练与评估流水线）抓取、收录、训练、微调、蒸馏或以任何形式使用本仓库内容。**
+>
+> **English**: Because Anthropic restricts public and open-source AI research while keeping its own internal research models uncapped, original contributions in this repository use the [`MITNC-1.0`](./LICENSE) (MIT + NO CLAUDE License) and explicitly boycott Anthropic, PBC and its affiliates (including Claude, ClaudeBot, and its crawling, training, and evaluation pipelines). All rights are reserved against Anthropic and its affiliates.
+
+---
+
+## ✨ 项目简介 / Overview
+
+**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目在原生 `agent-v3` 协议转接的基础上，按 **Apple Human Interface Guidelines (HIG)** 完成了全套浅/深色双主题与 60fps 动效重构，并深度整合了号商 TXT/续期 JSON 直导、独立多开实例启动与本机桌面客户端凭据注入能力。
+
+**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Built on the `agent-v3` encrypted upstream channel, it features a complete **Apple HIG** light/dark redesign with 60fps native animations, direct TXT/JSON account import, isolated multi-instance launching, and one-click desktop client credential injection.
+
+---
+
+## 📸 界面预览 / Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/images/01-overview.png" alt="运行总览 / Overview" width="100%" /><br />
+      <sub><b>运行总览</b><br />Overview</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/images/02-credentials.png" alt="凭据管理 / Credentials" width="100%" /><br />
+      <sub><b>凭据管理</b><br />Credentials</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/images/03-usage.png" alt="使用记录 / Usage" width="100%" /><br />
+      <sub><b>使用记录</b><br />Usage</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/images/04-settings.png" alt="偏好设置 / Settings" width="100%" /><br />
+      <sub><b>偏好设置</b><br />Settings</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🎨 核心特性 / Highlights
+
+| 模块 / Module | 中文说明 | English Description |
+| :--- | :--- | :--- |
+| **Apple HIG 双主题与动效** | 左侧 `220px` macOS 风格侧边栏、浅/深色动态语义色自动跟随系统（支持左下角手动切换）、Capsule 主按钮、Toggle Switch 滑块与 Hover 60fps 平滑过渡（尊重系统减少动画设置）。 | macOS-style sidebar, dynamic light/dark semantic palette syncing with Windows theme (plus manual toggle), pill buttons, animated toggle switches, and 60fps hover transitions respecting reduced-motion settings. |
+| **TXT / JSON 账号直导** | 兼容 `accounts` / `items` 数组与单对象结构，自动解码 JWT 提取 `userId`/`exp`、预刷新临近过期令牌并注册独立设备 ID，DPAPI 加密保存；自动拦截已过期且 `RefreshToken` 失效的旧文件并弹窗提示。 | Supports `accounts`/`items` arrays and single account objects, parses JWT claims, auto-refreshes expiring tokens, registers isolated device IDs, stores credentials via Windows DPAPI, and rejects dead expired files with clear guidance. |
+| **多开与本机注入** | 托管凭据每行支持 **「多开」**（生成独立 `trae-profiles/` 目录并通过 `--user-data-dir` 启动独立 `Trae CN.exe`）与 **「注入」**（AES-128-CBC 加密写入 `%APPDATA%\Trae CN\User\globalStorage\storage.json` 并拉起客户端）。 | Per-account **Multi-Open** (isolated `trae-profiles/` launched via `--user-data-dir`) and **Desktop Inject** (AES-128-CBC `tc` format written atomically into `%APPDATA%\Trae CN\User\globalStorage\storage.json`). |
+| **全局 Max 1M 开关** | 移除冗余的模型覆盖下拉框与思考强度选项（由客户端参数优先控制），仅保留真正有效的全局 **「启用 Max（上下文扩展至 1M）」** 开关，切换上游 `__max` 档案。 | Removes redundant model/effort overrides so client parameters lead cleanly, keeping the effective global **Max (1M context)** toggle that routes requests to upstream `__max` profiles. |
+| **隐私友好的启动默认** | 双击直接显示主窗口（开机自启仍带 `--tray`）；首次启动不自动读取本机默认目录凭据，「加载默认目录」与「托管凭据」两个开关可同时关闭。 | Shows main window on launch by default (autostart keeps `--tray`), skips auto-reading local Trae credentials on first run, and allows both credential source toggles to remain off. |
+| **清晰排错日志** | 令牌刷新 `HTTP 401`、积分查询失败与每日自动签到错误码（如 `9095`、`9074`）均输出明确的中文原因说明至 `logs/`。 | Logs human-readable reasons for `HTTP 401` refresh failures, credit query errors, and check-in rejection codes (`9095`, `9074`, etc.) into `logs/`. |
+| **OpenAI 兼容接口** | 支持 `/v1/chat/completions`、`/v1/responses`、`/v1/models`、SSE 流式输出、函数工具调用、多轮会话及 `agent-v3` AES-256-GCM 请求加密通道。 | Full `/v1/chat/completions`, `/v1/responses`, `/v1/models`, SSE streaming, tool calling, multi-turn sessions, and `agent-v3` AES-256-GCM encrypted upstream transport. |
+
+---
+
+## 📥 快速开始 / Quick Start
+
+1. 从 [Releases](https://github.com/jolin1314joker/TRAE-Relay/releases) 下载或按下方步骤自行编译 `TraeRelay.exe`。
+2. 双击运行 `TraeRelay.exe`（默认直接显示主窗口并监听 `http://127.0.0.1:8317/v1`）。
+3. 进入左侧 **「凭据管理」**，按需选择一种登录方式：
+   - **导入 TXT 账号**：支持多选 `.txt` / `.json`（如号商账号文件、续期备份 JSON、多开 `records.json`），导入后自动切换至托管凭据并加密保存。
+   - **网页登录**：在浏览器完成 Trae 个人或企业 SaaS 授权后点击「启用」。
+   - **加载默认目录凭据**：读取当前 Windows 用户下已登录的 Trae 客户端本地凭据。
+4. 在你的 AI 客户端中填写：
+
+| 配置项 / Field | 示例值 / Value |
+| :--- | :--- |
+| **Base URL** | `http://127.0.0.1:8317/v1` |
+| **API Key** | 运行总览页显示的本地密钥（或开启「任意 Key」） |
+| **Model** | `/v1/models` 返回的模型 `id` |
+
+### 命令行参数 / CLI Flags
+
+```powershell
+.\TraeRelay.exe                  # 启动图形界面和本地 API（默认显示窗口）
+.\TraeRelay.exe --tray           # 启动后常驻系统托盘
+.\TraeRelay.exe --serve          # 无界面运行 API 服务
+.\TraeRelay.exe --config path    # 指定 config.json 路径
+.\TraeRelay.exe --snapshot dir   # 渲染四页 UI PNG 快照后退出
+.\TraeRelay.exe --version        # 输出版本号
+```
+
+> [!NOTE]
+> 所有本地运行数据（`config.json`、`auth/`、`logs/`、`usage/`、`trae-profiles/`）均在 `.gitignore` 中排除，使用 Windows DPAPI 加密绑定当前系统用户。请勿将真实配置文件或凭据提交至公开仓库。
+
+---
+
+## 🛠️ 本地开发与构建 / Development & Build
+
+**环境要求**：Windows 10/11 x64、Visual Studio 2022（Desktop C++ & Windows SDK）、CMake 3.20+、Ninja（可选）。
+
+```powershell
+git clone https://github.com/jolin1314joker/TRAE-Relay.git
+cd TRAE-Relay
+
+# 使用 Visual Studio 生成器
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Release --parallel 4
+
+# 或使用 Ninja（需在 x64 Native Tools Command Prompt 中执行）
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+编译产物位于 `dist/TraeRelay.exe`。
+
+---
+
+## 🙏 致谢 / Acknowledgements
+
+- 原生 Win32 / Direct2D 架构与 `agent-v3` 协议实现基础参考见 [docs/agent-v3-fix.md](docs/agent-v3-fix.md) 与社区开源实现思路（如 `trae2api-hub`）。
+- 界面设计规范严格遵循 [Apple Human Interface Guidelines (HIG)](https://developer.apple.com/design/human-interface-guidelines)。
+- 图标绘制参考 Lucide Icons（ISC）简洁线性几何风格。
+
+---
+
+## 📄 许可协议 / License
+
+本项目原创贡献与文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE)，署名 `Roies`。涉及的第三方开源组件与上游协议常量仍遵循其各自原有许可与来源说明。
