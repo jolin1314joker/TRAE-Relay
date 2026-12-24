@@ -107,11 +107,10 @@ private:
         std::wstring creditsConsumed;
         long long tokens = 0;
         long long requests = 0;
-        long long inputTokens = 0;
-        long long outputTokens = 0;
-        long long cacheTokens = 0;
-        int avgTtftMs = 0;
-        int avgSpeedX10 = 0;
+        long long latestInTokens = 0;
+        long long latestCacheTokens = 0;
+        int latestTtftMs = 0;
+        int latestSpeedX10 = 0;
         bool operator==(const CardState&) const = default;
     };
     UsagePagerLayout previousPager_;

@@ -689,6 +689,12 @@ static void accumulateTodayRecord(TodayStats& s, const UsageRecord& r) {
     }
     if (r.creditsKnown && r.creditsDelta > 0)
         s.creditsConsumed += r.creditsDelta;
+    s.hasLatest = true;
+    s.latestIn = r.in;
+    s.latestOut = r.out;
+    s.latestCache = r.cache;
+    s.latestMs = r.ms;
+    s.latestTtftMs = r.ttftMs;
 }
 
 // 落账一条：写盘 + 插入缓存头（分页第 0 页 = 最新记录，落账即可见）

@@ -31,11 +31,10 @@ struct UsageCols {
 };
 UsageCols usageColumns(int width);
 
-// 运行总览四张卡（账号卡 / 指标卡同时用于局部刷新）
+// 运行总览三张卡（账号卡同时用于局部刷新）
 R endpointCard(int width);
 R accountCard(int width);
 R modelSettingsCard(int width);
-R todayMetricsCard(int width);
 // 状态页两个输入框外框（paint 画框与 layout 放控件同源）
 R baseUrlBox(int width);
 R apiKeyBox(int width);

@@ -80,6 +80,12 @@ struct TodayStats {
     long long genOutTokens = 0;
     long long genTimeMs = 0;
     double creditsConsumed = 0;
+    bool hasLatest = false;
+    long long latestIn = 0;
+    long long latestOut = 0;
+    long long latestCache = 0;
+    int latestMs = 0;
+    int latestTtftMs = 0;
 };
 
 class AccountPool {

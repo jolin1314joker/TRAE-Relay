@@ -17,14 +17,15 @@ WindowController::Effort WindowController::effortFromId(int id) {
 void WindowController::paintModelSettings(Canvas& dc, int width) {
     R card = modelSettingsCard(width);
     paintPanel(dc, card.x, card.y, card.w, card.h);
-    paintGroupLabel(dc, 52, 428, L"Max 上下文模式");
+    paintGroupLabel(dc, 52, card.y + 16, L"Max 上下文模式");
     drawText(dc, L"开启后，支持 __max 档案的模型将自动启用 1M 长上下文；模型选择与思考强度由客户端控制。",
-             { 52, 488, width - 104, 22 }, FSmall, C_MUTED, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+             { 52, card.y + 76, width - 104, 22 }, FSmall, C_MUTED, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 }
 
 void WindowController::layoutModelSettings() {
     int width = logicalWidth(pageStatus_);
-    place(pageStatus_, GetDlgItem(pageStatus_, IDC_CHK_MAX), { 52, 452, std::max(300, width - 104), 32 });
+    R card = modelSettingsCard(width);
+    place(pageStatus_, GetDlgItem(pageStatus_, IDC_CHK_MAX), { 52, card.y + 40, std::max(300, width - 104), 32 });
 }
 
 void WindowController::createModelControls() {
