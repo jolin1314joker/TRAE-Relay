@@ -405,8 +405,12 @@ bool ModelCatalog::refreshOnce(Account& acc, std::string& err) {
         body.set("poly_prompt", Json(true));
         body.set("mode_type", Json(nullptr));
         body.set("agent_type", Json(nullptr));
+        body.set("omit_encrypted_model_param", Json(false));
+        http::Headers reqHd = hd;
+        reqHd.set("X-Ide-Function", functionName);
+        reqHd.set("X-App-Function", functionName);
         auto resp = http::send("POST", host + "/api/ide/v1/get_detail_param",
-                                hd, body.dump(), 30000);
+                                reqHd, body.dump(), 30000);
         if (!resp.ok()) {
             allCatalogsOk = false;
             err = std::string(functionName) + " HTTP " + std::to_string(resp.status) + ": " + resp.error;
@@ -435,9 +439,11 @@ bool ModelCatalog::refreshOnce(Account& acc, std::string& err) {
         for (size_t ci = 0; ci < cil->size(); ++ci) {
             const Json& cfgItem = cil->at(ci);
             std::string cfgName = jstr(cfgItem, { "config_name" });
-            // solo_coder 是 Trae Code 模式自己的模型表（当前不加载）；
-            // chat_v3/solo_agent 按 config_switch 与 invisible 标记收敛。
-            bool hidden = jsonBool(cfgItem, "is_invisible_to_user") || !jsonBool(cfgItem, "config_switch", true);
+            // 已配置的模型继续使用目录中的原生档案；invisible 只控制新增模型的展示。
+            const ModelConfig* configured = cfg->modelConfig(cfgName);
+            bool hidden = jsonBool(cfgItem, "is_invisible_to_user") &&
+                          (!configured || !configured->present);
+            bool switchedOff = !jsonBool(cfgItem, "config_switch", true);
             bool custom = false;
             bool parentMax = jsonBool(cfgItem, "max_mode");
             const Json* parentDisplay = cfgItem.find("display_config");
@@ -445,7 +451,7 @@ bool ModelCatalog::refreshOnce(Account& acc, std::string& err) {
                 custom = jsonBool(*parentDisplay, "is_custom_model");
                 parentMax = parentMax || jsonBool(*parentDisplay, "max_mode");
             }
-            if (hidden || custom || cfgName.empty()) continue;
+            if (hidden || switchedOff || custom || cfgName.empty()) continue;
             long long detailSource = jint(cfgItem, { "config_source", "configSource" }, 1);
             if (primaryCatalog && detailSource == 1 && !isInternalModelName(cfgName)) {
                 bool duplicate = false;
@@ -467,7 +473,8 @@ bool ModelCatalog::refreshOnce(Account& acc, std::string& err) {
                 if (c.configName.empty()) continue;
                 // 详情目录来自 IDE 通道，走 chat_v3/solo_agent function。
                 c.ideChatCapable = true;
-                std::string rawChatFunction = jstr(md, { "raw_chat_function", "rawChatFunction" });
+                std::string rawChatFunction = jstr(md, { "raw_chat_function", "rawChatFunction" },
+                    jstr(cfgItem, { "raw_chat_function", "rawChatFunction" }));
                 c.ideFunction = rawChatFunction.empty() ? functionName : rawChatFunction;
                 if (isInternalModelName(c.configName) || c.configSource != 1) continue;
                 if (parentMax) c.maxMode = true;

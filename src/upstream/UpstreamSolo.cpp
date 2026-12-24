@@ -1,4 +1,4 @@
-// UpstreamSolo.cpp - 通道 C：/api/agent/v3/llm_utils_chat（solo_work_lite 纯文本）
+// UpstreamSolo.cpp - /api/ide/v2/llm_raw_chat：结构化历史、多模态和原生工具调用
 #include "upstream/Upstream.h"
 #include "accounts/AccountPool.h"
 #include "common/Crypto.h"
@@ -13,66 +13,6 @@
 #include <thread>
 
 static const char* kSoloHost = "https://trae-api-cn.mchost.guru";
-
-// TRAE CN 3.4.42 harness 的 masticate 请求体封装：
-//   key      = masterKey[0..7] XOR x-request-pin（8 字节随机数）
-//   nonce    = 12 字节随机数
-//   AAD      = x-requested-at 的十进制秒级时间戳 ASCII 字符串
-//   x-request-pin 为该 8 字节随机数的小写 hex
-//   body     = base64(nonce || AES-256-GCM密文 || 16字节tag)
-// 缺少这层封装时上游对明文 JSON 返回 HTTP 200 + SSE error 4011。
-static const uint8_t kMasticateMasterKey[32] = {
-    0x61, 0x95, 0xf2, 0x4c, 0xa4, 0xd4, 0x30, 0xf8,
-    0xa4, 0x83, 0x3d, 0xe7, 0xdb, 0x8d, 0xac, 0x37,
-    0xd1, 0x48, 0xa0, 0x84, 0xe7, 0x46, 0x4a, 0x35,
-    0x1f, 0xfa, 0x68, 0x58, 0x5c, 0x16, 0xb9, 0x55
-};
-
-struct MasticateRequest {
-    std::string body;
-    std::string pin;
-    std::string requestedAt;
-    std::string requestedAtMs;
-};
-
-static bool sealMasticateRequest(const std::string& plaintext, MasticateRequest& out, std::string& error) {
-    auto pinBytes = crypto::randomBytes(8);
-    auto nonce = crypto::randomBytes(12);
-    const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    if (nowMs <= 0 || pinBytes.size() != 8 || nonce.size() != 12) {
-        error = "随机数或系统时间不可用";
-        return false;
-    }
-    out.requestedAt = std::to_string(nowMs / 1000);
-    out.requestedAtMs = std::to_string(nowMs);
-    static const char* hexDigits = "0123456789abcdef";
-    char pinHex[17]{};
-    for (size_t i = 0; i < 8; ++i) {
-        pinHex[i * 2] = hexDigits[pinBytes[i] >> 4];
-        pinHex[i * 2 + 1] = hexDigits[pinBytes[i] & 0x0f];
-    }
-    out.pin.assign(pinHex, 16);
-
-    uint8_t key[32];
-    std::memcpy(key, kMasticateMasterKey, sizeof(key));
-    for (size_t i = 0; i < 8; ++i) key[i] ^= pinBytes[i];
-
-    std::vector<uint8_t> cipherTextAndTag;
-    if (!crypto::aes256GcmEncrypt(key, nonce.data(),
-                                  reinterpret_cast<const uint8_t*>(out.requestedAt.data()), out.requestedAt.size(),
-                                  reinterpret_cast<const uint8_t*>(plaintext.data()), plaintext.size(),
-                                  cipherTextAndTag)) {
-        error = "AES-256-GCM 加密失败";
-        return false;
-    }
-    std::vector<uint8_t> envelope;
-    envelope.reserve(nonce.size() + cipherTextAndTag.size());
-    envelope.insert(envelope.end(), nonce.begin(), nonce.end());
-    envelope.insert(envelope.end(), cipherTextAndTag.begin(), cipherTextAndTag.end());
-    out.body = crypto::base64Encode(envelope);
-    return true;
-}
 
 // 每个请求使用独立会话，计费接口的会话汇总才能直接归属本次请求。
 static bool readUsageTokens(const Json& object, const char* key, long long& value) {
@@ -348,33 +288,24 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
     // 个人账号按请求隔离计费归属；企业账号保持原有双 UUID 行为。
     body.set("conversation_id", Json(personalAccount ? sessionId : crypto::genUuid()));
     body.set("messages", soloMessages(req.messages));
-    // 模型目录只保留 get_detail_param 的 IDE 主目录档案，function 固定
-    // chat_v3 / solo_agent，不再有 solo_work_lite / builder_v3 回退。
-    bool ideChat = caps.ideChatCapable;
-    std::string ideFunction = caps.ideFunction.empty() ? "chat_v3" : caps.ideFunction;
-    body.set("function", Json(ideChat ? ideFunction : "chat_v3"));
+    // Raw v2 的 function 通过请求头传递，模型名使用详情目录中的原生档案。
+    const std::string ideFunction = caps.ideFunction.empty() ? "chat_v3" : caps.ideFunction;
     body.set("stream", Json(true));
     body.set("config_name", Json(configName));
-    // Max / 1M 上下文：切换到目录中的 __max 档案模型名，并声明大上下文窗口。
+    // Raw v2：普通模式为 0，Max 为 2；上下文容量由 __dev / __max 档案决定。
     std::string upstreamModel = caps.modelName;
-    if (req.maxMode) {
-        if (!caps.maxModelName.empty()) upstreamModel = caps.maxModelName;
-        body.set("mode_type", Json(1));
-        long long cw = req.maxContextWindow > 0 ? req.maxContextWindow : 1000000;
-        body.set("context_window_size", Json(cw));
-        LOG_I("Max 模式：config=%s model=%s context_window_size=%lld",
-              configName.c_str(), upstreamModel.c_str(), cw);
-    }
-    body.set("model", Json(ideChat && !upstreamModel.empty() ? upstreamModel : configName));
-    body.set("model_name", Json(ideChat && !upstreamModel.empty() ? upstreamModel : configName));
+    if (req.maxMode && !caps.maxModelName.empty()) upstreamModel = caps.maxModelName;
+    body.set("mode_type", Json(req.maxMode ? 2 : 0));
+    body.set("model_name", Json(upstreamModel.empty() ? configName : upstreamModel));
     body.set("config_source", Json(caps.configSource));
     body.set("is_custom_model", Json(false));
-    body.set("provider", Json(caps.provider));
-    // Trae 原生思考档位：官方请求体使用顶层 reasoning_effort 字段。
+    // Raw v2 使用 reasoning_effort_level，继续透传现有档位设置。
     if (!req.reasoningEffort.empty()) {
-        body.set("reasoning_effort", Json(req.reasoningEffort));
-        LOG_I("原生思考档位：effort=%s source=reasoning_effort", req.reasoningEffort.c_str());
+        body.set("reasoning_effort_level", Json(req.reasoningEffort));
     }
+    LOG_I("Raw v2：config=%s model=%s function=%s mode_type=%d effort=%s",
+          configName.c_str(), upstreamModel.c_str(), ideFunction.c_str(),
+          req.maxMode ? 2 : 0, req.reasoningEffort.c_str());
     // 原生 function calling：tools[].function.parameters 上游要求为 JSON
     // 字符串（OpenAI 为对象）；工具调用以 tool_calls 增量事件返回。
     if (!req.tools.empty()) {
@@ -393,20 +324,13 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
         body.set("tool_choice", Json("auto"));
     }
 
-    MasticateRequest sealed;
-    std::string sealError;
-    if (!sealMasticateRequest(body.dump(), sealed, sealError)) {
-        r.error = "封装 masticate 请求失败: " + sealError;
-        return r;
-    }
     http::Headers hd = ideHeaders(acc, cfg->ideVersion, cfg->ideVersionCode, true);
-    hd.set("x-request-pin", sealed.pin);
-    hd.set("x-requested-at", sealed.requestedAt);
-    hd.set("x-requested-at-ms", sealed.requestedAtMs);
+    hd.set("X-Ide-Function", ideFunction);
+    hd.set("X-App-Function", ideFunction);
     std::string host;
     { std::lock_guard lock(acc.refreshMtx); host = acc.auth.isSaas() ? acc.auth.host : kSoloHost; }
-    auto stream = http::openStream("POST", host + "/api/agent/v3/llm_utils_chat",
-                                   hd, sealed.body, cfg->firstEventTimeoutSec * 1000,
+    auto stream = http::openStream("POST", host + "/api/ide/v2/llm_raw_chat",
+                                   hd, body.dump(), cfg->firstEventTimeoutSec * 1000,
                                    cfg->upstreamTimeoutSec * 1000);
     if (!stream || stream->status == 0) {
         r.error = "打开失败: " + (stream ? stream->error : std::string("null"));
@@ -418,7 +342,7 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
         while (stream->readLine(line) && errBody.size() < 800) errBody += line + "\n";
         r.httpStatus = stream->status;
         r.code = stream->status == 401 ? 1001 : 0;
-        r.error = "solo chat HTTP " + std::to_string(stream->status) + ": " + errBody.substr(0, 400);
+        r.error = "raw chat v2 HTTP " + std::to_string(stream->status) + ": " + errBody.substr(0, 400);
         return r;
     }
 
@@ -491,6 +415,16 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
             const Json* u = data.find("usage");
             if (u && u->isObject()) {
                 r.usage = *u;
+                Json pd = r.usage.get("prompt_tokens_details", Json::object());
+                if (!pd.isObject()) pd = Json::object();
+                long long cached = pd.get("cached_tokens", Json(0)).asInt(0);
+                if (cached <= 0) cached = u->get("cache_read_input_tokens", Json(0)).asInt(0);
+                if (cached <= 0) cached = u->get("cached_tokens", Json(0)).asInt(0);
+                if (cached <= 0) cached = data.get("cache_read_input_tokens", Json(0)).asInt(0);
+                if (cached > 0) {
+                    pd.set("cached_tokens", Json(cached));
+                    r.usage.set("prompt_tokens_details", std::move(pd));
+                }
             } else {
                 long long pt = data.get("prompt_tokens", Json(0)).asInt(0);
                 long long ct = data.get("completion_tokens", Json(0)).asInt(0);

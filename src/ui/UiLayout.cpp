@@ -22,10 +22,10 @@ UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll) {
 int pagerY(int height) { return height - 86; }
 
 UsageCols usageColumns(int width) {
-    static const double frac[5] = { 0.21, 0.22, 0.18, 0.23, 0.16 };
+    static const double frac[6] = { 0.14, 0.21, 0.21, 0.14, 0.17, 0.13 };
     UsageCols c{};
     double acc = 32;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         c.x[i] = (int)acc;
         c.w[i] = (int)(frac[i] * (width - 64));
         acc += c.w[i];
@@ -35,6 +35,7 @@ UsageCols usageColumns(int width) {
 R accountCard(int width) { return { 32, 72, width - 64, 152 }; }
 R endpointCard(int width) { return { 32, 240, width - 64, 156 }; }
 R modelSettingsCard(int width) { return { 32, 412, width - 64, 112 }; }
+R todayMetricsCard(int width) { return { 32, 540, width - 64, 132 }; }
 R baseUrlBox(int width) { return { 104, 286, width - 204, FieldMetrics::height }; }
 R apiKeyBox(int width) { return { 104, 336, width - 356, FieldMetrics::height }; }
 R portBox(int) { return { 156, 132, 100, FieldMetrics::height }; }

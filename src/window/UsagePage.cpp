@@ -83,7 +83,7 @@ void WindowController::loadUsagePage(bool forcePaint) {
                 return a.ts == b.ts && a.model == b.model && a.endpoint == b.endpoint &&
                     a.in == b.in && a.out == b.out && a.cache == b.cache &&
                     a.creditsKnown == b.creditsKnown && a.creditsDelta == b.creditsDelta &&
-                    a.merged == b.merged;
+                    a.merged == b.merged && a.ms == b.ms && a.ttftMs == b.ttftMs;
             });
     UsagePagerLayout currentPager{ pageUsage_, usagePageIdx_, totalPages, width, height,
         dpi::forWindow(pageUsage_), total == 0, hasMore };

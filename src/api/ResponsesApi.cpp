@@ -735,10 +735,18 @@ void responsesHandle(const HttpRequest& req, HttpResponseWriter& w) {
         ex.set("output_index", Json(index));
         return ex;
     };
+    int ttftMs = 0;
+    auto markTtft = [&]() {
+        if (ttftMs == 0) {
+            ttftMs = std::max(1, (int)std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - usageStart).count());
+        }
+    };
     UpResult r = runChatPipeline(
         *acc, caps, rs, upstreamMessages, tools,
         [&](const UpEvent& e) -> bool {
             if (e.type == UpEvent::Reason) {
+                if (!e.text.empty()) markTtft();
                 allReason += e.text;
                 if (!cfg->responsesMapReasoningSummary) return true;
                 if (rsIdx < 0) {
@@ -764,6 +772,7 @@ void responsesHandle(const HttpRequest& req, HttpResponseWriter& w) {
                 return em.emit("response.reasoning_summary_text.delta", std::move(ex));
             }
             if (e.type == UpEvent::Text) {
+                if (!e.text.empty()) markTtft();
                 allText += e.text;
                 if (msgIdx < 0) {
                     msgIdx = (int)output.size();
@@ -787,6 +796,7 @@ void responsesHandle(const HttpRequest& req, HttpResponseWriter& w) {
                 return em.emit("response.output_text.delta", std::move(ex));
             }
             if (e.type == UpEvent::ToolCall) {
+                markTtft();
                 // 上游事件已经包含完整参数，custom 的 JSON 包装只在上游一侧存在。
                 auto spec = toolSpecs.find(e.toolName);
                 bool custom = spec != toolSpecs.end() && spec->second.custom;
@@ -924,7 +934,7 @@ void responsesHandle(const HttpRequest& req, HttpResponseWriter& w) {
         if (inT || outT) {
             int ms = (int)std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - usageStart).count();
-            AccountPool::instance().usageRecordPending(acc, caps, "/v1/responses", inT, outT, cacheT, ms);
+            AccountPool::instance().usageRecordPending(acc, caps, "/v1/responses", inT, outT, cacheT, ms, ttftMs);
         }
         AccountPool::instance().refreshCreditsAsync(acc);
     }

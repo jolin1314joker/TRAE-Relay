@@ -22,15 +22,16 @@ UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll);
 // 分页条（‹ 槽×7 ›）纵坐标：装载布局与"第 x/y 页"信息文字同源
 int pagerY(int height);
 struct UsageCols {
-    int x[5];
-    int w[5];
+    int x[6];
+    int w[6];
 };
 UsageCols usageColumns(int width);
 
-// 运行总览三张卡（账号卡同时用于局部刷新）
+// 运行总览四张卡（账号卡 / 指标卡同时用于局部刷新）
 R endpointCard(int width);
 R accountCard(int width);
 R modelSettingsCard(int width);
+R todayMetricsCard(int width);
 // 状态页两个输入框外框（paint 画框与 layout 放控件同源）
 R baseUrlBox(int width);
 R apiKeyBox(int width);

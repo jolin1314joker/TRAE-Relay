@@ -65,7 +65,21 @@ struct UsageRecord {
     bool enterprise = false;                 // account totals are not per-request costs
     bool merged = false;                     // true = 差值为多条并发合计
     int ms = 0;                              // 上游耗时
+    int ttftMs = 0;                          // 首字耗时（毫秒，0 = 未记录）
     bool ok = true;
+};
+
+struct TodayStats {
+    long long requests = 0;
+    long long tokens = 0;          // sum(in + out)，r.in(prompt_tokens) 已包含 cached_tokens
+    long long inputTokens = 0;
+    long long outputTokens = 0;
+    long long cacheTokens = 0;
+    long long ttftSumMs = 0;
+    long long ttftCount = 0;
+    long long genOutTokens = 0;
+    long long genTimeMs = 0;
+    double creditsConsumed = 0;
 };
 
 class AccountPool {
@@ -108,7 +122,8 @@ public:
     // 统一接收解析后的模型，由记录层取 configName，避免混入显示名或请求别名。
     void usageRecordPending(std::shared_ptr<Account> acc, const ModelCaps& model,
                             const std::string& endpoint,
-                            long long inTok, long long outTok, long long cacheTok, int ms);
+                            long long inTok, long long outTok, long long cacheTok, int ms,
+                            int ttftMs = 0);
     static constexpr int kUsageHistoryLimit = 100;
     // 分页读取最近 100 条已落账记录：page 0 = 最新 limit 条。
     // hasMore 仅表示这 100 条内还有更早记录；UI 翻页/实时刷新同源。
@@ -116,6 +131,7 @@ public:
     // 已加载记录数（最多 100，分页器算总页数用）。
     int usageTotalCount();
     // 今日汇总独立于分页缓存，包含当天全部已落账记录。
+    TodayStats usageStatsToday();
     long long usageCountToday(long long* tokens = nullptr, double* creditsConsumed = nullptr);
     // 退出时把未落账的记录写盘（积分未知口径），防丢条目。
     void usageFlushPending();
@@ -141,8 +157,7 @@ private:
     std::vector<UsageRecord> m_usageCache;
     bool m_usageCacheLoaded = false;
     time_t m_usageTodayStart = 0, m_usageTodayEnd = 0;
-    long long m_usageTodayCount = 0, m_usageTodayTokens = 0;
-    double m_usageTodayCreditsConsumed = 0;
+    TodayStats m_usageToday;
     void usageEnsureCacheLocked();               // 调用方须持有 m_usageMtx
     void usageAppend(const UsageRecord& r);      // 写盘 + 插入缓存头
     struct UsagePending {

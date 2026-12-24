@@ -27,9 +27,9 @@
 
 ## ✨ 项目简介 / Overview
 
-**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目在原生 `agent-v3` 协议转接的基础上，按 **Apple Human Interface Guidelines (HIG)** 完成了全套浅/深色双主题与 60fps 动效重构，并深度整合了号商 TXT/续期 JSON 直导、独立多开实例启动与本机桌面客户端凭据注入能力。
+**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目采用原生 **Raw v2 通道（`/api/ide/v2/llm_raw_chat`）** 保留结构化多轮消息、Prompt Cache 命中与多模态/工具调用，按 **Apple Human Interface Guidelines (HIG)** 完成了全套浅/深色双主题与 60fps 动效重构，提供完整的**缓存命中率、精确总 Token、首字耗时 (TTFT) 与生成速度 (t/s)** 监控，并深度整合了号商 TXT/续期 JSON 直导、独立多开实例启动与本机桌面客户端凭据注入能力。
 
-**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Built on the `agent-v3` encrypted upstream channel, it features a complete **Apple HIG** light/dark redesign with 60fps native animations, direct TXT/JSON account import, isolated multi-instance launching, and one-click desktop client credential injection.
+**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Powered by the native **Raw v2 channel (`/api/ide/v2/llm_raw_chat`)** to preserve structured history, Prompt Caching, multimodal inputs, and native tool calling, it features a complete **Apple HIG** light/dark redesign with 60fps native animations, **cache hit rate / accurate total tokens / TTFT / tok/s** telemetry, direct TXT/JSON account import, isolated multi-instance launching, and one-click desktop client credential injection.
 
 ---
 
@@ -68,7 +68,8 @@
 | **全局 Max 1M 开关** | 移除冗余的模型覆盖下拉框与思考强度选项（由客户端参数优先控制），仅保留真正有效的全局 **「启用 Max（上下文扩展至 1M）」** 开关，切换上游 `__max` 档案。 | Removes redundant model/effort overrides so client parameters lead cleanly, keeping the effective global **Max (1M context)** toggle that routes requests to upstream `__max` profiles. |
 | **隐私友好的启动默认** | 双击直接显示主窗口（开机自启仍带 `--tray`）；首次启动不自动读取本机默认目录凭据，「加载默认目录」与「托管凭据」两个开关可同时关闭。 | Shows main window on launch by default (autostart keeps `--tray`), skips auto-reading local Trae credentials on first run, and allows both credential source toggles to remain off. |
 | **清晰排错日志** | 令牌刷新 `HTTP 401`、积分查询失败与每日自动签到错误码（如 `9095`、`9074`）均输出明确的中文原因说明至 `logs/`。 | Logs human-readable reasons for `HTTP 401` refresh failures, credit query errors, and check-in rejection codes (`9095`, `9074`, etc.) into `logs/`. |
-| **OpenAI 兼容接口** | 支持 `/v1/chat/completions`、`/v1/responses`、`/v1/models`、SSE 流式输出、函数工具调用、多轮会话及 `agent-v3` AES-256-GCM 请求加密通道。 | Full `/v1/chat/completions`, `/v1/responses`, `/v1/models`, SSE streaming, tool calling, multi-turn sessions, and `agent-v3` AES-256-GCM encrypted upstream transport. |
+| **Raw v2 缓存与性能指标** | 切换上游至 `/api/ide/v2/llm_raw_chat`（支持结构化多轮消息、Prompt Cache 命中与会话缓存用量回填）；修复 `今日总 Token` 重复计入缓存的偏差；运行总览新增「今日用量与性能」指标卡，使用记录升级为 6 列，展示上下文/输出、缓存命中率、首字耗时 (TTFT) 与 Token 速度 (t/s)。 | Uses `/api/ide/v2/llm_raw_chat` for structured history, Prompt Caching, and session cache reconciliation; fixes total token double-counting (`in + out`); adds an Overview "Today Usage & Performance" card and a 6-column Usage table showing context/output, cache hit rate, TTFT, and tok/s. |
+| **OpenAI 兼容接口** | 支持 `/v1/chat/completions`、`/v1/responses`、`/v1/models`、SSE 流式输出、原生函数工具调用、多模态图片输入与多轮会话。 | Full `/v1/chat/completions`, `/v1/responses`, `/v1/models`, SSE streaming, native tool calling, multimodal images, and multi-turn sessions. |
 
 ---
 

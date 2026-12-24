@@ -375,10 +375,14 @@ void AccountPool::refreshCredits(Account* acc) {
                         if (it->rec.creditsKnown)
                             it->rec.creditsDelta = beforeCredits - credits;
                         toWrite.push_back(it->rec);
-                        LOG_I("账号 %s 使用记录: %s 输入 %lld 输出 %lld 缓存 %lld 积分 %s%.2f 耗时 %dms%s",
+                        double hitPct = it->rec.in > 0 ? std::min(100.0, it->rec.cache * 100.0 / it->rec.in) : 0.0;
+                        int genMs = (it->rec.ttftMs > 0 && it->rec.ms > it->rec.ttftMs) ? (it->rec.ms - it->rec.ttftMs) : it->rec.ms;
+                        double tps = (it->rec.out > 0 && genMs > 0) ? (it->rec.out * 1000.0 / genMs) : 0.0;
+                        LOG_I("账号 %s 使用记录: %s 上下文 %lld 输出 %lld 缓存 %lld (%.1f%%) 积分 %s%.2f 首字 %dms 速度 %.1ft/s 耗时 %dms%s",
                               a->nickname.c_str(), it->rec.model.c_str(), it->rec.in, it->rec.out,
-                              it->rec.cache, it->rec.creditsDelta >= 0 ? "-" : "?",
-                              it->rec.creditsKnown ? it->rec.creditsDelta : 0.0, it->rec.ms,
+                              it->rec.cache, hitPct, it->rec.creditsDelta >= 0 ? "-" : "?",
+                              it->rec.creditsKnown ? it->rec.creditsDelta : 0.0,
+                              it->rec.ttftMs, tps, it->rec.ms,
                               it->rec.merged ? "（含并发合计）" : "");
                         m_usagePending.erase(it);
                         break;
@@ -490,12 +494,12 @@ static void usageAppendLine(const UsageRecord& r) {
                      "{\"ts\":\"%s\",\"account\":\"%s\",\"model\":\"%s\",\"ep\":\"%s\","
                      "\"in\":%lld,\"out\":%lld,"
                      "\"cache\":%lld,\"before\":%.2f,\"after\":%.2f,\"delta\":%.4f,"
-                     "\"known\":%s,\"merged\":%s,\"ms\":%d,\"ok\":%s,\"enterprise\":%s}\n",
+                     "\"known\":%s,\"merged\":%s,\"ms\":%d,\"ttft_ms\":%d,\"ok\":%s,\"enterprise\":%s}\n",
                      tsbuf, usageJsonEscape(r.account).c_str(), usageJsonEscape(r.model).c_str(),
                      usageJsonEscape(r.endpoint).c_str(),
                      r.in, r.out, r.cache, r.creditsBefore, r.creditsAfter, r.creditsDelta,
                      r.creditsKnown ? "true" : "false", r.merged ? "true" : "false",
-                     r.ms, r.ok ? "true" : "false", r.enterprise ? "true" : "false");
+                     r.ms, r.ttftMs, r.ok ? "true" : "false", r.enterprise ? "true" : "false");
     if (n <= 0) return;
     char day[16]{};
     strftime(day, sizeof(day), "%Y%m%d", &local);
@@ -525,7 +529,8 @@ static bool usageParseTs(const std::string& s, time_t& out) {
 
 void AccountPool::usageRecordPending(std::shared_ptr<Account> acc, const ModelCaps& model,
                                      const std::string& endpoint,
-                                     long long inTok, long long outTok, long long cacheTok, int ms) {
+                                     long long inTok, long long outTok, long long cacheTok, int ms,
+                                     int ttftMs) {
     if (!acc) return;
     UsageRecord r;
     r.ts = time(nullptr);
@@ -536,6 +541,7 @@ void AccountPool::usageRecordPending(std::shared_ptr<Account> acc, const ModelCa
     r.out = outTok;
     r.cache = cacheTok;
     r.ms = ms;
+    r.ttftMs = ttftMs;
     if (acc->auth.isSaas()) { r.enterprise = true; usageAppend(r); return; }
     std::lock_guard<std::mutex> lk(m_usageMtx);
     m_usagePending.push_back({ std::move(acc), std::move(r) });
@@ -579,6 +585,7 @@ static bool usageParseLine(const std::string& line, UsageRecord& r) {
     r.enterprise = j.get("enterprise", Json(false)).asBool(false);
     r.merged = j.get("merged", Json(false)).asBool(false);
     r.ms = (int)j.get("ms", Json((double)0)).asDouble(0);
+    r.ttftMs = (int)j.get("ttft_ms", Json((double)0)).asDouble(0);
     r.ok = j.get("ok", Json(true)).asBool(true);
     return true;
 }
@@ -663,6 +670,27 @@ void AccountPool::usageEnsureCacheLocked() {
     }
 }
 
+static void accumulateTodayRecord(TodayStats& s, const UsageRecord& r) {
+    ++s.requests;
+    s.tokens += r.in + r.out; // 修复重复计入 cache：r.in(prompt_tokens) 已包含 r.cache
+    s.inputTokens += r.in;
+    s.outputTokens += r.out;
+    s.cacheTokens += r.cache;
+    if (r.ttftMs > 0) {
+        s.ttftSumMs += r.ttftMs;
+        ++s.ttftCount;
+    }
+    if (r.out > 0 && r.ms > 0) {
+        int genMs = (r.ttftMs > 0 && r.ms > r.ttftMs) ? (r.ms - r.ttftMs) : r.ms;
+        if (genMs > 0) {
+            s.genOutTokens += r.out;
+            s.genTimeMs += genMs;
+        }
+    }
+    if (r.creditsKnown && r.creditsDelta > 0)
+        s.creditsConsumed += r.creditsDelta;
+}
+
 // 落账一条：写盘 + 插入缓存头（分页第 0 页 = 最新记录，落账即可见）
 void AccountPool::usageAppend(const UsageRecord& r) {
     std::lock_guard<std::mutex> lk(m_usageMtx);
@@ -673,10 +701,7 @@ void AccountPool::usageAppend(const UsageRecord& r) {
         m_usageCache.insert(m_usageCache.begin(), r);
     }
     if (r.ts >= m_usageTodayStart && r.ts < m_usageTodayEnd) {
-        ++m_usageTodayCount;
-        m_usageTodayTokens += r.in + r.out + r.cache;
-        if (r.creditsKnown && r.creditsDelta > 0)
-            m_usageTodayCreditsConsumed += r.creditsDelta;
+        accumulateTodayRecord(m_usageToday, r);
     }
 }
 
@@ -686,7 +711,7 @@ int AccountPool::usageTotalCount() {
     return (int)m_usageCache.size();
 }
 
-long long AccountPool::usageCountToday(long long* tokens, double* creditsConsumed) {
+TodayStats AccountPool::usageStatsToday() {
     std::lock_guard<std::mutex> lk(m_usageMtx);
     const time_t now = time(nullptr);
     struct tm local {};
@@ -702,9 +727,7 @@ long long AccountPool::usageCountToday(long long* tokens, double* creditsConsume
     if (m_usageTodayStart != start) {
         m_usageTodayStart = start;
         m_usageTodayEnd = end;
-        m_usageTodayCount = 0;
-        m_usageTodayTokens = 0;
-        m_usageTodayCreditsConsumed = 0;
+        m_usageToday = TodayStats{};
         // 首次访问或跨日时逐行汇总当天文件，只保存计数，不保留所有记录对象。
         localtime_s(&local, &now);
         char day[16]{};
@@ -715,17 +738,19 @@ long long AccountPool::usageCountToday(long long* tokens, double* creditsConsume
             while (fgets(line, sizeof(line), file)) {
                 UsageRecord record;
                 if (!usageParseLine(line, record) || record.ts < start || record.ts >= end) continue;
-                ++m_usageTodayCount;
-                m_usageTodayTokens += record.in + record.out + record.cache;
-                if (record.creditsKnown && record.creditsDelta > 0)
-                    m_usageTodayCreditsConsumed += record.creditsDelta;
+                accumulateTodayRecord(m_usageToday, record);
             }
             fclose(file);
         }
     }
-    if (tokens) *tokens = m_usageTodayTokens;
-    if (creditsConsumed) *creditsConsumed = m_usageTodayCreditsConsumed;
-    return m_usageTodayCount;
+    return m_usageToday;
+}
+
+long long AccountPool::usageCountToday(long long* tokens, double* creditsConsumed) {
+    const TodayStats s = usageStatsToday();
+    if (tokens) *tokens = s.tokens;
+    if (creditsConsumed) *creditsConsumed = s.creditsConsumed;
+    return s.requests;
 }
 
 std::vector<UsageRecord> AccountPool::usagePage(int page, int limit, bool& hasMore) {

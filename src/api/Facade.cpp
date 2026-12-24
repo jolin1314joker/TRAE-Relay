@@ -480,17 +480,26 @@ static void handleChatCompletions(const HttpRequest& req, HttpResponseWriter& w)
 
     // 使用记录计时：从发起上游请求起算（含工具循环）
     const auto usageStart = std::chrono::steady_clock::now();
+    int ttftMs = 0;
+    auto markTtft = [&]() {
+        if (ttftMs == 0) {
+            ttftMs = std::max(1, (int)std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - usageStart).count());
+        }
+    };
     UpResult r = runChatPipeline(
         *acc, caps, rs, messages, tools,
         [&](const UpEvent& e) -> bool {
             // 记录
             if (e.type == UpEvent::Text) {
+                if (!e.text.empty()) markTtft();
                 std::string vis = stopF.feed(e.text);
                 if (vis.empty()) return true; // stop 命中或尾巴扣住：本帧无可放出文本
                 if (!clientWantsStream) allText += vis;
                 return emitTextDelta(vis);
             }
             if (e.type == UpEvent::Reason) {
+                if (!e.text.empty()) markTtft();
                 if (!clientWantsStream) allReason += e.text;
                 if (!clientWantsStream) return true;
                 Json head = makeChunkHead();
@@ -507,6 +516,7 @@ static void handleChatCompletions(const HttpRequest& req, HttpResponseWriter& w)
                 return w.writeSse("", head.dump());
             }
             if (e.type == UpEvent::ToolCall) {
+                markTtft();
                 // 先放出被扣住的正文尾巴，保持"正文先于其后的工具调用"顺序
                 std::string tail = stopF.flush();
                 if (!tail.empty()) {
@@ -566,7 +576,7 @@ static void handleChatCompletions(const HttpRequest& req, HttpResponseWriter& w)
             if (inT || outT) {
                 int ms = (int)std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - usageStart).count();
-                AccountPool::instance().usageRecordPending(acc, caps, "/v1/chat/completions", inT, outT, cacheT, ms);
+                AccountPool::instance().usageRecordPending(acc, caps, "/v1/chat/completions", inT, outT, cacheT, ms, ttftMs);
             }
         }
         AccountPool::instance().release(acc, ok, ok ? 0 : r.code);

@@ -33,6 +33,46 @@ static std::wstring usageCacheTokens(long long v) {
     return usageComma(v);
 }
 
+// 上下文 / 输出紧凑格式：≥1M→"X.XM"，≥10K→"X.XK"，其余千分位
+static std::wstring usageCompactTok(long long v) {
+    wchar_t buf[32]{};
+    if (v >= 1000000) {
+        swprintf(buf, 32, L"%.2fM", v / 1000000.0);
+        return buf;
+    }
+    if (v >= 10000) {
+        swprintf(buf, 32, L"%.1fK", v / 1000.0);
+        return buf;
+    }
+    return usageComma(v);
+}
+
+static std::wstring usageDuration(int ms) {
+    wchar_t buf[32]{};
+    if (ms <= 0) return L"--";
+    if (ms < 1000) {
+        swprintf(buf, 32, L"%dms", ms);
+        return buf;
+    }
+    if (ms < 60000) {
+        swprintf(buf, 32, L"%.1fs", ms / 1000.0);
+        return buf;
+    }
+    int totalSec = (ms + 500) / 1000;
+    swprintf(buf, 32, L"%dm%02ds", totalSec / 60, totalSec % 60);
+    return buf;
+}
+
+static std::wstring usageSpeed(long long out, int ms, int ttftMs) {
+    if (out <= 0 || ms <= 0) return L"--";
+    int genMs = (ttftMs > 0 && ms > ttftMs) ? (ms - ttftMs) : ms;
+    if (genMs <= 0) return L"--";
+    double tps = out * 1000.0 / genMs;
+    wchar_t buf[32]{};
+    swprintf(buf, 32, L"%.1f t/s", tps);
+    return buf;
+}
+
 // TOKEN icons share Canvas geometry and rounded stroke rendering.
 static void drawTokArrow(Canvas& canvas, int x, int y, int box, bool down, COLORREF color) {
     float k = box / 24.f;
@@ -72,74 +112,87 @@ static void drawTokBox(Canvas& canvas, int x, int y, int box, COLORREF color) {
 }
 static void paintUsageRows(Canvas& dc, int width, int height, const UsageTableView& view) {
     if (view.empty) return;
-    auto drawTokText = [&](const std::wstring& t, int x, int y, COLORREF color) {
-        dc.text(t, {x, y, int(std::ceil(dc.textWidth(t, FUsage))) + 1, 20}, FUsage, color);
-    };
     UsageCols cols = usageColumns(width);
-    int colX = cols.x[3], colW = cols.w[3];
-    int lineH = 20, gapV = 4;
-    auto drawCell = [&](const wchar_t* t, int ci, int cy, COLORREF color) {
-        dc.text(t, {cols.x[ci], cy, cols.w[ci], kUsageRowH}, FUsage, color, {TextAlign::Center});
+    const int lineH = 18, gapV = 2;
+    const int twoLineTopOffset = (kUsageRowH - (lineH * 2 + gapV)) / 2;
+    const int iconD = 14, boxD = 12, gap1 = 4, gap2 = 8;
+    auto drawTokText = [&](const std::wstring& t, int x, int y, FontId font, COLORREF color) {
+        dc.text(t, {x, y, int(std::ceil(dc.textWidth(t, font))) + 2, lineH}, font, color);
     };
-    auto measure = [&](const std::wstring& t) { return int(std::ceil(dc.textWidth(t, FUsage))); };
+    auto drawCellLine = [&](const std::wstring& t, int ci, int cy, FontId font, COLORREF color) {
+        dc.text(t, {cols.x[ci] + 4, cy, std::max(0, cols.w[ci] - 8), lineH}, font, color, {TextAlign::Center});
+    };
+    auto measure = [&](const std::wstring& t, FontId font) {
+        return int(std::ceil(dc.textWidth(t, font)));
+    };
     int visible = usageVisibleRows(height);
-    struct RowToks {
-        std::wstring in, out, cache;
-        int wIn = 0, wOut = 0, wCache = 0;
-        bool hasCache = false;
-    };
-    std::vector<RowToks> toks;
-    int maxStack = 0, iconD = 16, boxD = 14;
-    int gap1 = 4, gap2 = 8;
     for (int i = 0; i < visible; ++i) {
         int idx = view.scroll + i;
         if (idx >= (int)view.rows.size()) break;
         const UsageRecord& r = view.rows[idx];
-        RowToks t;
-        t.in = usageComma(std::max<long long>(0, r.in - r.cache));
-        t.out = usageComma(r.out);
-        t.wIn = measure(t.in);
-        t.wOut = measure(t.out);
-        t.hasCache = r.cache > 0;
-        if (t.hasCache) {
-            t.cache = usageCacheTokens(r.cache);
-            t.wCache = measure(t.cache);
-        }
-        maxStack = std::max(maxStack, std::max(iconD + gap1 + t.wIn + gap2 + iconD + gap1 + t.wOut,
-                                               t.hasCache ? boxD + gap1 + t.wCache : 0));
-        toks.push_back(t);
-    }
-    int x0 = colX + (colW - maxStack) / 2; // 统一左缘：跨行对齐（同 sub2api），整块列内居中
-    for (int i = 0; i < (int)toks.size(); ++i) {
-        const UsageRecord& r = view.rows[view.scroll + i];
-        const RowToks& t = toks[i];
         int y = kUsageTop + i * kUsageRowH;
-        int stackTop = y + (kUsageRowH - (t.hasCache ? lineH * 2 + gapV : lineH)) / 2;
-        wchar_t ts[32]{};
+        int line1 = y + twoLineTopOffset;
+        int line2 = line1 + lineH + gapV;
+
+        // Col 0: 时间（YYYY/MM/DD + HH:MM:SS）
+        wchar_t dateBuf[24]{}, timeBuf[24]{};
         struct tm local {};
         time_t tsVal = r.ts;
         localtime_s(&local, &tsVal);
-        wcsftime(ts, 32, L"%Y/%m/%d %H:%M:%S", &local);
+        wcsftime(dateBuf, 24, L"%Y/%m/%d", &local);
+        wcsftime(timeBuf, 24, L"%H:%M:%S", &local);
+        drawCellLine(dateBuf, 0, line1, FSmall, C_MUTED);
+        drawCellLine(timeBuf, 0, line2, FUsage, C_TEXT);
+
+        // Col 1: 模型 + 端点
+        drawCellLine(toWide(r.model), 1, line1, FUsage, C_TEXT);
+        drawCellLine(toWide(r.endpoint), 1, line2, FSmall, C_MUTED);
+
+        // Col 2: 上下文 / 输出 + 未缓存输入
+        std::wstring ctxStr = usageCompactTok(r.in);
+        std::wstring outStr = usageCompactTok(r.out);
+        int wCtx = measure(ctxStr, FUsage);
+        int wOut = measure(outStr, FUsage);
+        int row1W = iconD + gap1 + wCtx + gap2 + iconD + gap1 + wOut;
+        int x0 = cols.x[2] + (cols.w[2] - row1W) / 2;
+        drawTokArrow(dc, x0, line1 + (lineH - iconD) / 2, iconD, true, C_TOK_IN);
+        drawTokText(ctxStr, x0 + iconD + gap1, line1, FUsage, C_TOK_NUM);
+        int upX = x0 + iconD + gap1 + wCtx + gap2;
+        drawTokArrow(dc, upX, line1 + (lineH - iconD) / 2, iconD, false, C_TOK_OUT);
+        drawTokText(outStr, upX + iconD + gap1, line1, FUsage, C_TOK_NUM);
+        long long uncached = std::max<long long>(0, r.in - r.cache);
+        drawCellLine(L"未缓存 " + usageCompactTok(uncached), 2, line2, FSmall, C_MUTED);
+
+        // Col 3: 缓存命中率 + 缓存 Token 数
+        double hitRate = (r.in > 0) ? std::min(100.0, r.cache * 100.0 / r.in) : 0.0;
+        wchar_t hitBuf[32]{};
+        if (r.in > 0) swprintf(hitBuf, 32, L"%.1f%%", hitRate);
+        else swprintf(hitBuf, 32, L"--");
+        COLORREF cacheColor = r.cache > 0 ? C_TOK_CACHE : C_MUTED;
+        drawCellLine(hitBuf, 3, line1, FUsage, cacheColor);
+        std::wstring cacheStr = usageCacheTokens(r.cache);
+        int wCache = measure(cacheStr, FSmall);
+        int row2W = boxD + gap1 + wCache;
+        int cx0 = cols.x[3] + (cols.w[3] - row2W) / 2;
+        drawTokBox(dc, cx0, line2 + (lineH - boxD) / 2, boxD, r.cache > 0 ? C_TOK_BOX : C_MUTED);
+        drawTokText(cacheStr, cx0 + boxD + gap1, line2, FSmall, cacheColor);
+
+        // Col 4: 首字耗时 + Token 速度 · 总耗时
+        drawCellLine(L"首字 " + usageDuration(r.ttftMs), 4, line1, FUsage, r.ttftMs > 0 ? C_TEXT : C_MUTED);
+        std::wstring spdLine = usageSpeed(r.out, r.ms, r.ttftMs) + L" · " + usageDuration(r.ms);
+        drawCellLine(spdLine, 4, line2, FSmall, C_MUTED);
+
+        // Col 5: 积分消耗
         wchar_t credits[48]{};
         if (r.creditsKnown) swprintf(credits, 48, L"%.2f", r.creditsDelta);
         else swprintf(credits, 48, r.enterprise ? L"—" : L"--");
-        wchar_t joined[96]{};
-        swprintf(joined, 96, L"%s%s", credits, r.merged ? L" (并发合计)" : L"");
-        drawCell(ts, 0, y, C_TEXT);
-        drawCell(toWide(r.model).c_str(), 1, y, C_TEXT);
-        drawCell(toWide(r.endpoint).c_str(), 2, y, C_MUTED);
-        // 行1：未缓存输入 = prompt_tokens − cached_tokens（对齐 sub2api input_tokens 口径）
-        drawTokArrow(dc, x0, stackTop + (lineH - iconD) / 2, iconD, true, C_TOK_IN);
-        drawTokText(t.in, x0 + iconD + gap1, stackTop, C_TOK_NUM);
-        int upX = x0 + iconD + gap1 + t.wIn + gap2;
-        drawTokArrow(dc, upX, stackTop + (lineH - iconD) / 2, iconD, false, C_TOK_OUT);
-        drawTokText(t.out, upX + iconD + gap1, stackTop, C_TOK_NUM);
-        if (t.hasCache) {
-            int line2 = stackTop + lineH + gapV;
-            drawTokBox(dc, x0, line2 + (lineH - boxD) / 2, boxD, C_TOK_BOX);
-            drawTokText(t.cache, x0 + boxD + gap1, line2, C_TOK_CACHE);
+        if (r.merged) {
+            drawCellLine(credits, 5, line1, FUsage, r.creditsKnown ? C_ACCENT : C_MUTED);
+            drawCellLine(L"(并发合计)", 5, line2, FSmall, C_MUTED);
+        } else {
+            dc.text(credits, {cols.x[5] + 4, y, std::max(0, cols.w[5] - 8), kUsageRowH},
+                    FUsage, r.creditsKnown ? C_ACCENT : C_MUTED, {TextAlign::Center});
         }
-        drawCell(joined, 4, y, r.creditsKnown ? C_ACCENT : C_MUTED);
     }
 }
 
@@ -152,8 +205,8 @@ void paintUsageTable(Canvas& dc, int width, int height, const UsageTableView& vi
         return;
     }
     UsageCols cols = usageColumns(width);
-    const wchar_t* titles[5] = { L"时间", L"模型", L"端点", L"TOKEN", L"消耗" };
-    for (int i = 0; i < 5; ++i) {
+    const wchar_t* titles[6] = { L"时间", L"模型", L"上下文 / 输出", L"缓存命中", L"首字 / 速度", L"消耗" };
+    for (int i = 0; i < 6; ++i) {
         R r{ cols.x[i], 88, cols.w[i], 28 };
         drawText(dc, titles[i], r, FLabel, C_MUTED,
                  DT_CENTER | DT_SINGLELINE | DT_VCENTER);

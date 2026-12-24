@@ -34,6 +34,8 @@ http::Headers ideHeaders(const Account& acc, const std::string& ideVersion,
     h.set("x-device-type", "windows");
     h.set("x-os-version", "Windows 11 Pro");
     h.set("x-system-type", "Windows");
+    h.set("Request-Traffic-Type", "prod");
+    h.set("X-Plugin-Channel", "desktop");
     h.set("Accept", sse ? "text/event-stream" : "application/json");
     h.set("Connection", "keep-alive");
     return h;
@@ -182,20 +184,14 @@ void logRequestFailure(const char* endpoint, const std::string& model, const Acc
           endpoint, model.c_str(), acc.nickname.c_str(), r.httpStatus, r.code, reason.c_str());
 }
 
-// 个人版账号走 Trae CN 3.4.42 的 agent-v3 通道
-// （/api/agent/v3/create_agent_task，masticate 加密 + server-run agent）。
-// 旧的 /api/agent/v3/llm_utils_chat 已被上游降为标题生成等辅助用途，
-// 普通对话明文或旧路径都会收到 4011。企业 SaaS 账号保留旧 SOLO 路径。
+// 固定使用 Raw v2 通道（/api/ide/v2/llm_raw_chat），沿用完整历史、多模态和原生工具调用。
 UpResult upstreamDispatch(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink) {
-    const bool saas = acc.auth.isSaas();
-    UpResult r = saas ? upstreamSolo(req, acc, caps, sink)
-                      : upstreamAgentV3(req, acc, caps, sink);
+    UpResult r = upstreamSolo(req, acc, caps, sink);
     // 认证失败 → 刷新令牌后重试一次（握手期失败，尚未向下游发出事件）
     if (!r.ok && !r.clientAborted && (r.code == 1001 || r.httpStatus == 401)) {
-        LOG_W("%s 认证失败，刷新令牌后重试: %s", saas ? "solo" : "agent-v3", r.error.c_str());
+        LOG_W("Raw v2 认证失败，刷新令牌后重试: %s", r.error.c_str());
         AccountPool::instance().ensureFreshToken(acc);
-        r = saas ? upstreamSolo(req, acc, caps, sink)
-                 : upstreamAgentV3(req, acc, caps, sink);
+        r = upstreamSolo(req, acc, caps, sink);
     }
     return r;
 }

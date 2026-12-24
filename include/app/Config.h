@@ -27,7 +27,7 @@ struct Config {
     std::string trayClickAction = "show";   // show | none
     bool singleInstance = true;
     // ===== upstream =====
-    // 固定 solo 通道（/api/agent/v3/llm_utils_chat）。版本头默认留空，启动时
+    // 固定 Raw v2 通道（/api/ide/v2/llm_raw_chat）。版本头默认留空，启动时
     // 从本机 Trae 安装的 product.json 动态探测，探测失败才用编译期兜底。
     std::string ideVersion;
     std::string ideVersionCode;

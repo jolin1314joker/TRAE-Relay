@@ -15,16 +15,36 @@ std::wstring formatCreditsConsumed(double credits) {
 }
 
 std::wstring formatTokens(long long tokens) {
-    double value = static_cast<double>(tokens);
-    const wchar_t* units[] = { L"", L"K", L"M", L"B" };
+    if (tokens < 1000) {
+        wchar_t text[64]{};
+        swprintf(text, 64, L"%lld", tokens);
+        return text;
+    }
+    double value = static_cast<double>(tokens) / 1000.0;
+    const wchar_t* units[] = { L"K", L"M", L"B" };
     int unit = 0;
-    // Promote rounded values instead of displaying 1000.0K.
-    while (unit < 3 && value >= 999.95) {
+    while (unit < 2 && value >= 999.95) {
         value /= 1000.0;
         ++unit;
     }
     wchar_t text[64]{};
-    swprintf(text, 64, L"%.1f%s", value, units[unit]);
+    swprintf(text, 64, unit == 0 ? L"%.1f%s" : L"%.2f%s", value, units[unit]);
+    return text;
+}
+
+std::wstring formatDurationMs(int ms) {
+    wchar_t text[64]{};
+    if (ms <= 0) return L"--";
+    if (ms < 1000) {
+        swprintf(text, 64, L"%dms", ms);
+        return text;
+    }
+    if (ms < 60000) {
+        swprintf(text, 64, L"%.1fs", ms / 1000.0);
+        return text;
+    }
+    int totalSec = (ms + 500) / 1000;
+    swprintf(text, 64, L"%dm%02ds", totalSec / 60, totalSec % 60);
     return text;
 }
 
@@ -112,6 +132,62 @@ void WindowController::paintStatusPage(Canvas& dc, int width, int) {
     paintField(dc, pageStatus_, IDC_ED_BASEURL);
     paintField(dc, pageStatus_, IDC_ED_APIKEY);
     paintModelSettings(dc, width);
+
+    // —— 今日用量与性能 ——
+    R metrics = todayMetricsCard(width);
+    paintPanel(dc, metrics.x, metrics.y, metrics.w, metrics.h);
+    const auto todayMetrics = stats::usageToday();
+    paintGroupLabel(dc, 52, metrics.y + 18, L"今日用量与性能");
+    wchar_t reqBuf[64]{};
+    swprintf(reqBuf, 64, L"今日 %lld 次请求", todayMetrics.requests);
+    drawText(dc, reqBuf, { width - 260, metrics.y + 18, 208, 22 }, FSmall, C_MUTED,
+             DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+    const int mColW = (width - 104) / 4;
+    const int mValW = mColW - 16;
+    const int mLabelY = metrics.y + 46;
+    const int mValueY = metrics.y + 66;
+    const int mSubY = metrics.y + 98;
+    // Col 0: 今日总 Token
+    paintGroupLabel(dc, 52, mLabelY, L"今日总 Token");
+    drawText(dc, formatTokens(todayMetrics.tokens),
+             { 52, mValueY, mValW, 30 }, FMetricSemibold, C_TEXT,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    std::wstring tokSub = L"输入 " + formatTokens(todayMetrics.inputTokens) +
+                          L" · 输出 " + formatTokens(todayMetrics.outputTokens);
+    drawText(dc, tokSub, { 52, mSubY, mValW, 20 }, FSmall, C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    // Col 1: 缓存命中率
+    const int mX1 = 52 + mColW;
+    paintGroupLabel(dc, mX1, mLabelY, L"缓存命中率");
+    wchar_t hitBuf[32]{};
+    if (todayMetrics.inputTokens > 0) swprintf(hitBuf, 32, L"%.1f%%", todayMetrics.cacheHitRate);
+    else swprintf(hitBuf, 32, L"--");
+    drawText(dc, hitBuf, { mX1, mValueY, mValW, 30 }, FMetricSemibold,
+             todayMetrics.cacheTokens > 0 ? C_TOK_CACHE : C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    drawText(dc, L"命中 " + formatTokens(todayMetrics.cacheTokens),
+             { mX1, mSubY, mValW, 20 }, FSmall, C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    // Col 2: 平均首字
+    const int mX2 = 52 + mColW * 2;
+    paintGroupLabel(dc, mX2, mLabelY, L"平均首字");
+    drawText(dc, formatDurationMs(todayMetrics.avgTtftMs),
+             { mX2, mValueY, mValW, 30 }, FMetricSemibold,
+             todayMetrics.avgTtftMs > 0 ? C_TEXT : C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    drawText(dc, L"首字响应均值", { mX2, mSubY, mValW, 20 }, FSmall, C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    // Col 3: 平均速度
+    const int mX3 = 52 + mColW * 3;
+    paintGroupLabel(dc, mX3, mLabelY, L"平均速度");
+    wchar_t spdBuf[32]{};
+    if (todayMetrics.avgTokPerSec > 0) swprintf(spdBuf, 32, L"%.1f t/s", todayMetrics.avgTokPerSec);
+    else swprintf(spdBuf, 32, L"--");
+    drawText(dc, spdBuf, { mX3, mValueY, mValW, 30 }, FMetricSemibold,
+             todayMetrics.avgTokPerSec > 0 ? C_ACCENT : C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    drawText(dc, L"生成吞吐均值", { mX3, mSubY, mValW, 20 }, FSmall, C_MUTED,
+             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 }
 
 void WindowController::layoutStatusPage() {
@@ -252,6 +328,14 @@ void WindowController::refreshStatusPage(HWND) {
     setControlText(GetDlgItem(pageStatus_, IDC_BTN_CHECKIN), checkinText);
     // 比较账号卡真正显示的值；余额小数位、请求状态及跨日请求数均纳入。
     CardState current;
+    const auto todayMetrics = stats::usageToday();
+    current.tokens = todayMetrics.tokens;
+    current.requests = todayMetrics.requests;
+    current.inputTokens = todayMetrics.inputTokens;
+    current.outputTokens = todayMetrics.outputTokens;
+    current.cacheTokens = todayMetrics.cacheTokens;
+    current.avgTtftMs = todayMetrics.avgTtftMs;
+    current.avgSpeedX10 = static_cast<int>(todayMetrics.avgTokPerSec * 10.0 + 0.5);
     if (hasAccount) {
         auto account = accounts.front();
         current.nickname = toWide(credentials::displayName(*account));
@@ -260,25 +344,26 @@ void WindowController::refreshStatusPage(HWND) {
         wchar_t amountText[64]{};
         if (amount >= 0) swprintf(amountText, 64, L"%.2f", amount);
         current.credits = amount >= 0 ? amountText : L"--";
-        const auto today = stats::usageToday();
-        current.creditsConsumed = formatCreditsConsumed(today.creditsConsumed);
+        current.creditsConsumed = formatCreditsConsumed(todayMetrics.creditsConsumed);
         if (account->auth.isSaas()) {
             current.nickname += L" · 企业 SaaS";
             auto u = saas::usage(*account);
             current.credits = toWide(saas::summary(u));
             current.creditsConsumed = toWide(u.dump());
         }
-        current.tokens = today.tokens;
     }
     bool changed = previousCardWindow_ != pageStatus_ || current != previousCard_;
     previousCard_ = std::move(current);
     previousCardWindow_ = pageStatus_;
     if (changed && activePage_ == PAGE_STATUS && !IsIconic(hwnd_)) {
         int width = logicalWidth(pageStatus_);
-        // 账号卡外扩 8px 局部失效，不整页重绘
+        // 账号卡与今日指标卡局部失效，不整页重绘
         R acct = accountCard(width);
         RECT card = physRect(pageStatus_, acct.x - 40, acct.y - 8, acct.w + 80, acct.h + 16);
         InvalidateRect(pageStatus_, &card, FALSE);
+        R metrics = todayMetricsCard(width);
+        RECT mRect = physRect(pageStatus_, metrics.x - 8, metrics.y - 8, metrics.w + 16, metrics.h + 16);
+        InvalidateRect(pageStatus_, &mRect, FALSE);
     }
 }
 
