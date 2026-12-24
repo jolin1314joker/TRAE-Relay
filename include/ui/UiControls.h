@@ -46,7 +46,7 @@ inline constexpr int IDC_CRED_LOAD = 1502, IDC_CRED_LOGIN = 1503, IDC_CRED_REFRE
 inline constexpr int IDC_CRED_PREV = 1505, IDC_CRED_NEXT = 1506, IDC_CRED_IMPORT = 1507;
 inline constexpr int IDC_CRED_SLOT0 = 1510;
 inline constexpr int IDC_CRED_NAME = 3000, IDC_CRED_ENABLE = 3100, IDC_CRED_DELETE = 3200;
-inline constexpr int CRED_PAGE_SIZE = 4;
+inline constexpr int CRED_PAGE_SIZE = 12;
 inline constexpr int IDC_CRED_AUTOCHECKIN = 3300;
 inline constexpr int IDC_CRED_MULTI = 3400, IDC_CRED_INJECT = 3500;
 enum PageIndex { PAGE_STATUS = 0, PAGE_USAGE, PAGE_SETTINGS, PAGE_CREDENTIALS };

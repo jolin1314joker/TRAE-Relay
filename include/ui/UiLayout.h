@@ -19,6 +19,11 @@ struct UsageScrollbar {
     int maxScroll = 0;
 };
 UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll);
+// 凭据管理列表滚动几何（行区顶部/行高/可见行数/滚动条同源）
+constexpr int kCredListTop = 286;
+constexpr int kCredRowH = 56;
+int credVisibleRows(int height);
+UsageScrollbar credScrollbar(int width, int height, int rowCount, int scroll);
 // 分页条（‹ 槽×7 ›）纵坐标：装载布局与"第 x/y 页"信息文字同源
 int pagerY(int height);
 struct UsageCols {
