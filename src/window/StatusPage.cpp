@@ -89,18 +89,15 @@ void WindowController::paintStatusPage(Canvas& dc, int width, int) {
         const int tokensX = 52 + columnWidth * (enterprise ? 1 : 2);
         const int consumedX = 52 + columnWidth * 3;
         const auto today = stats::usageToday();
-        paintGroupLabel(dc, 52, 162, L"状态");
+        paintGroupLabel(dc, 52, 162, L"今日总请求数");
         paintGroupLabel(dc, tokensX, 162, L"今日 Token");
         if (!enterprise) {
             paintGroupLabel(dc, creditsX, 162, L"积分");
             paintGroupLabel(dc, consumedX, 162, L"今日积分消耗");
         }
-        const bool queued = account->queued.load() > 0;
-        const bool active = account->active.load() > 0;
-        const wchar_t* stateText = queued ? L"排队中" : active ? L"请求中" : L"正常";
-        COLORREF stateColor = queued ? C_QUEUED : active ? C_REQUEST : C_SUCCESS;
-        dc.ellipse({54, 194, 8, 8}, stateColor);
-        drawText(dc, stateText, { 70, 182, valueWidth - 18, 32 }, FBody, C_TEXT,
+        wchar_t reqBuf[32]{};
+        swprintf(reqBuf, 32, L"%lld", today.requests);
+        drawText(dc, reqBuf, { 52, 180, valueWidth, 32 }, FMetricSemibold, C_TEXT,
                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         if (!enterprise) {
             double amount = account->credits.load();
@@ -120,17 +117,20 @@ void WindowController::paintStatusPage(Canvas& dc, int width, int) {
                  { tokensX, 180, valueWidth, 32 }, FMetricSemibold, C_TEXT,
                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
-        // 第二排：今日总请求数 / 实时缓存命中率 / 实时首字 / 实时速度
+        // 第二排（全部实时指标）：状态 / 实时缓存命中率 / 实时首字 / 实时速度
         drawDivider(dc, 52, 220, width - 52);
         const int r2LabelY = 232;
         const int r2ValueY = 250;
         const int x1 = 52 + columnWidth;
         const int x2 = 52 + columnWidth * 2;
         const int x3 = 52 + columnWidth * 3;
-        paintGroupLabel(dc, 52, r2LabelY, L"今日总请求数");
-        wchar_t reqBuf[32]{};
-        swprintf(reqBuf, 32, L"%lld", today.requests);
-        drawText(dc, reqBuf, { 52, r2ValueY, valueWidth, 32 }, FMetricSemibold, C_TEXT,
+        paintGroupLabel(dc, 52, r2LabelY, L"状态");
+        const bool queued = account->queued.load() > 0;
+        const bool active = account->active.load() > 0;
+        const wchar_t* stateText = queued ? L"排队中" : active ? L"请求中" : L"正常";
+        COLORREF stateColor = queued ? C_QUEUED : active ? C_REQUEST : C_SUCCESS;
+        dc.ellipse({54, 262, 8, 8}, stateColor);
+        drawText(dc, stateText, { 70, r2ValueY, valueWidth - 18, 32 }, FBody, C_TEXT,
                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         paintGroupLabel(dc, x1, r2LabelY, L"实时缓存命中率");
         wchar_t hitBuf[32]{};
