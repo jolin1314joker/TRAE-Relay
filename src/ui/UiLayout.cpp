@@ -21,18 +21,7 @@ UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll) {
     return bar;
 }
 int credVisibleRows(int height) {
-    return std::clamp((height - 44 - kCredListTop) / kCredRowH, 1, CRED_PAGE_SIZE);
-}
-UsageScrollbar credScrollbar(int width, int height, int rowCount, int scroll) {
-    UsageScrollbar bar;
-    const int visible = credVisibleRows(height);
-    bar.maxScroll = std::max(0, rowCount - visible);
-    if (!bar.maxScroll) return bar;
-    bar.track = {width - 20, kCredListTop, 6, std::max(0, height - 44 - kCredListTop)};
-    const int thumbHeight = std::min(bar.track.h, std::max(28, MulDiv(bar.track.h, visible, rowCount)));
-    const int offset = MulDiv(bar.track.h - thumbHeight, std::clamp(scroll, 0, bar.maxScroll), bar.maxScroll);
-    bar.thumb = {bar.track.x, bar.track.y + offset, bar.track.w, thumbHeight};
-    return bar;
+    return std::clamp((height - 100 - kCredListTop) / kCredRowH, 1, CRED_PAGE_SIZE);
 }
 int pagerY(int height) { return height - 86; }
 

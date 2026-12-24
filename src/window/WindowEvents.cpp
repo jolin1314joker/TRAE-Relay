@@ -40,31 +40,20 @@ LRESULT WindowController::handlePageMessage(HWND hwnd, UINT msg, WPARAM wp, LPAR
             return 0;
         }
         if (page == PAGE_CREDENTIALS && !credentialRows_.empty()) {
-            scrollCredentialsTo(credentialScroll_ + (delta > 0 ? -1 : 1));
+            const int pageSize = credVisibleRows(logicalHeight(hwnd));
+            const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
+            const int next = std::clamp(credentialPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
+            if (next != credentialPage_) {
+                releaseCredentialNameFocus(hwnd, hwnd);
+                credentialPage_ = next;
+                refreshCredentialsPage();
+            }
             return 0;
         }
         break;
     }
     case WM_LBUTTONDOWN: {
         if (page == PAGE_CREDENTIALS) {
-            const auto bar = credScrollbar(logicalWidth(hwnd), logicalHeight(hwnd),
-                static_cast<int>(credentialRows_.size()), credentialScroll_);
-            const UINT dpiValue = dpi::forWindow(hwnd);
-            const int x = MulDiv(GET_X_LPARAM(lp), 96, dpiValue);
-            const int y = MulDiv(GET_Y_LPARAM(lp), 96, dpiValue);
-            if (bar.maxScroll > 0 && x >= bar.track.x - 6 && x < bar.track.x + bar.track.w + 6 &&
-                y >= bar.track.y && y < bar.track.y + bar.track.h) {
-                if (y >= bar.thumb.y && y < bar.thumb.y + bar.thumb.h) {
-                    credentialDragOffset_ = y - bar.thumb.y;
-                    credentialDragging_ = true;
-                    SetCapture(hwnd);
-                    InvalidateRect(hwnd, nullptr, FALSE);
-                } else {
-                    const int step = credVisibleRows(logicalHeight(hwnd));
-                    scrollCredentialsTo(credentialScroll_ + (y < bar.thumb.y ? -step : step));
-                }
-                return 0;
-            }
             releaseCredentialNameFocus(hwnd, hwnd);
             return 0;
         }
@@ -98,15 +87,6 @@ LRESULT WindowController::handlePageMessage(HWND hwnd, UINT msg, WPARAM wp, LPAR
                 scrollUsageTo(MulDiv(std::clamp(y - usageDragOffset_ - bar.track.y, 0, travel), bar.maxScroll, travel));
             return 0;
         }
-        if (page == PAGE_CREDENTIALS && credentialDragging_) {
-            const auto bar = credScrollbar(logicalWidth(hwnd), logicalHeight(hwnd),
-                static_cast<int>(credentialRows_.size()), credentialScroll_);
-            const int travel = bar.track.h - bar.thumb.h;
-            const int y = MulDiv(GET_Y_LPARAM(lp), 96, dpi::forWindow(hwnd));
-            if (travel > 0)
-                scrollCredentialsTo(MulDiv(std::clamp(y - credentialDragOffset_ - bar.track.y, 0, travel), bar.maxScroll, travel));
-            return 0;
-        }
         break;
     case WM_SHOWWINDOW:
         if (wp) break;
@@ -116,11 +96,6 @@ LRESULT WindowController::handlePageMessage(HWND hwnd, UINT msg, WPARAM wp, LPAR
     case WM_CANCELMODE:
         if (page == PAGE_USAGE && usageDragging_) {
             usageDragging_ = false;
-            if (GetCapture() == hwnd) ReleaseCapture();
-            InvalidateRect(hwnd, nullptr, FALSE);
-        }
-        if (page == PAGE_CREDENTIALS && credentialDragging_) {
-            credentialDragging_ = false;
             if (GetCapture() == hwnd) ReleaseCapture();
             InvalidateRect(hwnd, nullptr, FALSE);
         }
@@ -156,7 +131,14 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         short delta = GET_WHEEL_DELTA_WPARAM(wp);
         if (!delta) break;
         if (activePage_ == PAGE_CREDENTIALS && !credentialRows_.empty()) {
-            scrollCredentialsTo(credentialScroll_ + (delta > 0 ? -1 : 1));
+            const int pageSize = credVisibleRows(logicalHeight(pageCredentials_));
+            const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
+            const int next = std::clamp(credentialPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
+            if (next != credentialPage_) {
+                releaseCredentialNameFocus(pageCredentials_, pageCredentials_);
+                credentialPage_ = next;
+                refreshCredentialsPage();
+            }
             return 0;
         }
         if (activePage_ == PAGE_USAGE && !usageRows_.empty()) {
@@ -271,10 +253,9 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 else if (def->kind == Ck::EffortBtn) state.selected = effortFromId(id) == effort_;
                 else if (def->kind == Ck::Check) state.checked = isChecked(id);
                 else if (def->kind == Ck::PagerSlot) {
-                    if (def->page != PAGE_CREDENTIALS) {
-                        int page = pagerSlotPage_[id - IDC_PAGER_SLOT0];
-                        state.selected = page > 0 && page - 1 == usagePageIdx_;
-                    }
+                    const bool credential = def->page == PAGE_CREDENTIALS;
+                    int page = credential ? credentialSlotPage_[id - IDC_CRED_SLOT0] : pagerSlotPage_[id - IDC_PAGER_SLOT0];
+                    state.selected = page > 0 && page - 1 == (credential ? credentialPage_ : usagePageIdx_);
                 }
             }
             drawOwnerButton(draw, state);

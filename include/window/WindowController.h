@@ -38,9 +38,8 @@ private:
     HWND pageSettings_ = nullptr;
     HWND pageUsage_ = nullptr;
     HWND pageCredentials_ = nullptr, navCredentials_ = nullptr;
-    int credentialScroll_ = 0;
-    bool credentialDragging_ = false;
-    int credentialDragOffset_ = 0;
+    int credentialPage_ = 0;
+    int credentialPagerX_ = 0, credentialSlotPage_[7] = {};
     std::vector<CredentialRow> credentialRows_;
     std::string credentialMessage_;
     bool credentialImportError_ = false;
@@ -52,7 +51,6 @@ private:
     void layoutCredentialsPage();
     void paintCredentialsPage(visual::Canvas& dc,int width,int height);
     void refreshCredentialsPage();
-    void scrollCredentialsTo(int position);
     bool credentialCommand(int id,int code,HWND control);
     HWND navStatus_ = nullptr;
     HWND navSettings_ = nullptr;
