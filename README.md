@@ -2,13 +2,13 @@
   <img src="docs/images/logo.png" width="112" height="112" alt="TRAE-Relay Icon" />
   <h1>TRAE-Relay</h1>
   <p>
-    <strong>基于 Apple HIG 的 Windows 原生 Trae 本地反代工具，支持 TXT 直导、多开与本机注入</strong><br />
-    <em>Native Windows OpenAI-compatible local relay for Trae CN with Apple HIG UI, TXT import, multi-instance launch &amp; desktop injection</em>
+    <strong>Windows 原生 Trae 本地反代工具，支持 Prompt Cache、TXT 直导、批量签到、多开与本机注入</strong><br />
+    <em>Native Windows OpenAI-compatible local relay for Trae CN with Prompt Caching, TXT import, batch check-in, multi-instance launch &amp; desktop injection</em>
   </p>
 
   [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11_x64-007AFF.svg?style=flat-square)](https://github.com/jolin1314joker/TRAE-Relay)
   [![C++](https://img.shields.io/badge/C%2B%2B-20-007AFF.svg?style=flat-square)](https://isocpp.org/)
-  [![UI](https://img.shields.io/badge/UI-Direct2D_%2F_Apple_HIG-34C759.svg?style=flat-square)](https://developer.apple.com/design/human-interface-guidelines)
+  [![UI](https://img.shields.io/badge/UI-Direct2D_%2F_Native_Win32-34C759.svg?style=flat-square)](https://github.com/jolin1314joker/TRAE-Relay)
   [![GitHub Release](https://img.shields.io/github/v/release/jolin1314joker/TRAE-Relay?style=flat-square&color=007AFF)](https://github.com/jolin1314joker/TRAE-Relay/releases)
 </div>
 
@@ -27,9 +27,9 @@
 
 ## ✨ 项目简介 / Overview
 
-**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目采用原生 **Raw v2 通道（`/api/ide/v2/llm_raw_chat`）** 保留结构化多轮消息、Prompt Cache 命中与多模态/工具调用，按 **Apple Human Interface Guidelines (HIG)** 完成了全套浅/深色双主题与 60fps 动效重构，提供完整的**缓存命中率、精确总 Token、首字耗时 (TTFT) 与生成速度 (t/s)** 监控，并深度整合了号商 TXT/续期 JSON 直导、独立多开实例启动与本机桌面客户端凭据注入能力。
+**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目采用原生 **Raw v2 通道（`/api/ide/v2/llm_raw_chat`）** 保留结构化多轮消息、Prompt Cache 命中与多模态/工具调用，支持浅/深色外观切换，提供完整的**缓存命中率、精确总 Token、首字耗时 (TTFT) 与生成速度 (t/s)** 实时监控，并整合了号商 TXT/续期 JSON 直导、一键批量签到、独立多开实例启动与本机桌面客户端凭据注入能力。
 
-**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Powered by the native **Raw v2 channel (`/api/ide/v2/llm_raw_chat`)** to preserve structured history, Prompt Caching, multimodal inputs, and native tool calling, it features a complete **Apple HIG** light/dark redesign with 60fps native animations, **cache hit rate / accurate total tokens / TTFT / tok/s** telemetry, direct TXT/JSON account import, isolated multi-instance launching, and one-click desktop client credential injection.
+**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Powered by the native **Raw v2 channel (`/api/ide/v2/llm_raw_chat`)** to preserve structured history, Prompt Caching, multimodal inputs, and native tool calling, it includes light/dark appearance switching, **cache hit rate / accurate total tokens / TTFT / tok/s** real-time telemetry, direct TXT/JSON account import, one-click batch check-in, isolated multi-instance launching, and desktop client credential injection.
 
 ---
 
@@ -62,13 +62,14 @@
 
 | 模块 / Module | 中文说明 | English Description |
 | :--- | :--- | :--- |
-| **Apple HIG 双主题与动效** | 左侧 `220px` macOS 风格侧边栏、浅/深色动态语义色自动跟随系统（支持左下角手动切换）、Capsule 主按钮、Toggle Switch 滑块与 Hover 60fps 平滑过渡（尊重系统减少动画设置）。 | macOS-style sidebar, dynamic light/dark semantic palette syncing with Windows theme (plus manual toggle), pill buttons, animated toggle switches, and 60fps hover transitions respecting reduced-motion settings. |
+| **外观与交互** | 左侧导航栏布局，支持浅/深色外观跟随系统（可手动切换），流畅的状态过渡效果（尊重系统减少动画设置）。 | Sidebar navigation with system-synced light/dark appearance switching (plus manual toggle) and smooth transitions respecting reduced-motion settings. |
+| **一键批量签到** | 凭据管理页提供 **「立即签到」** 按钮，一键为全部托管个人账号签到并展示结果汇总，每行直接显示 **「已签到 / 未签到」** 状态。 | One-click **Check-in All** button in Credentials to check in all managed personal accounts with a summary report and per-row **Checked-in / Pending** status. |
 | **TXT / JSON 账号直导** | 兼容 `accounts` / `items` 数组与单对象结构，自动解码 JWT 提取 `userId`/`exp`、预刷新临近过期令牌并注册独立设备 ID，DPAPI 加密保存；自动拦截已过期且 `RefreshToken` 失效的旧文件并弹窗提示。 | Supports `accounts`/`items` arrays and single account objects, parses JWT claims, auto-refreshes expiring tokens, registers isolated device IDs, stores credentials via Windows DPAPI, and rejects dead expired files with clear guidance. |
 | **多开与本机注入** | 托管凭据每行支持 **「多开」**（生成独立 `trae-profiles/` 目录并通过 `--user-data-dir` 启动独立 `Trae CN.exe`）与 **「注入」**（AES-128-CBC 加密写入 `%APPDATA%\Trae CN\User\globalStorage\storage.json` 并拉起客户端）。 | Per-account **Multi-Open** (isolated `trae-profiles/` launched via `--user-data-dir`) and **Desktop Inject** (AES-128-CBC `tc` format written atomically into `%APPDATA%\Trae CN\User\globalStorage\storage.json`). |
 | **全局 Max 1M 开关** | 移除冗余的模型覆盖下拉框与思考强度选项（由客户端参数优先控制），仅保留真正有效的全局 **「启用 Max（上下文扩展至 1M）」** 开关，切换上游 `__max` 档案。 | Removes redundant model/effort overrides so client parameters lead cleanly, keeping the effective global **Max (1M context)** toggle that routes requests to upstream `__max` profiles. |
 | **隐私友好的启动默认** | 双击直接显示主窗口（开机自启仍带 `--tray`）；首次启动不自动读取本机默认目录凭据，「加载默认目录」与「托管凭据」两个开关可同时关闭。 | Shows main window on launch by default (autostart keeps `--tray`), skips auto-reading local Trae credentials on first run, and allows both credential source toggles to remain off. |
 | **清晰排错日志** | 令牌刷新 `HTTP 401`、积分查询失败与每日自动签到错误码（如 `9095`、`9074`）均输出明确的中文原因说明至 `logs/`。 | Logs human-readable reasons for `HTTP 401` refresh failures, credit query errors, and check-in rejection codes (`9095`, `9074`, etc.) into `logs/`. |
-| **Raw v2 缓存与性能指标** | 切换上游至 `/api/ide/v2/llm_raw_chat`（支持结构化多轮消息、Prompt Cache 命中与会话缓存用量回填）；修复 `今日总 Token` 重复计入缓存的偏差；运行总览新增「今日用量与性能」指标卡，使用记录升级为 6 列，展示上下文/输出、缓存命中率、首字耗时 (TTFT) 与 Token 速度 (t/s)。 | Uses `/api/ide/v2/llm_raw_chat` for structured history, Prompt Caching, and session cache reconciliation; fixes total token double-counting (`in + out`); adds an Overview "Today Usage & Performance" card and a 6-column Usage table showing context/output, cache hit rate, TTFT, and tok/s. |
+| **Raw v2 缓存与性能指标** | 切换上游至 `/api/ide/v2/llm_raw_chat`（支持结构化多轮消息、Prompt Cache 命中与会话缓存用量回填）；修复 `今日总 Token` 重复计入缓存的偏差；运行总览顶部账号卡两排四列展示汇总（今日总请求数 / 积分 / 今日 Token / 今日积分消耗）与实时指标（状态 / 实时缓存命中率 / 实时首字 / 实时速度）；使用记录升级为 6 列，展示上下文/输出、缓存命中率、首字耗时 (TTFT) 与 Token 速度 (t/s)。 | Uses `/api/ide/v2/llm_raw_chat` for structured history, Prompt Caching, and session cache reconciliation; fixes total token double-counting (`in + out`); expands the Overview account card into 2 rows (daily totals + real-time status/cache/TTFT/tok/s); upgrades Usage table to 6 columns with context/output, cache hit rate, TTFT, and tok/s. |
 | **OpenAI 兼容接口** | 支持 `/v1/chat/completions`、`/v1/responses`、`/v1/models`、SSE 流式输出、原生函数工具调用、多模态图片输入与多轮会话。 | Full `/v1/chat/completions`, `/v1/responses`, `/v1/models`, SSE streaming, native tool calling, multimodal images, and multi-turn sessions. |
 
 ---
@@ -128,8 +129,7 @@ cmake --build build
 
 ## 🙏 致谢 / Acknowledgements
 
-- 原生 Win32 / Direct2D 架构与 `agent-v3` 协议实现基础参考见 [docs/agent-v3-fix.md](docs/agent-v3-fix.md) 与社区开源实现思路（如 `trae2api-hub`）。
-- 界面设计规范严格遵循 [Apple Human Interface Guidelines (HIG)](https://developer.apple.com/design/human-interface-guidelines)。
+- 原生 Win32 / Direct2D 架构与协议实现参考见 [docs/agent-v3-fix.md](docs/agent-v3-fix.md) 与社区开源实现思路（如 `trae2api-hub`、`Santonin205/Trae-Relay`）。
 - 图标绘制参考 Lucide Icons（ISC）简洁线性几何风格。
 
 ---
