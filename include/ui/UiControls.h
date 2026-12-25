@@ -44,6 +44,7 @@ inline constexpr int IDC_ED_MINUTE = 1311;
 inline constexpr int IDC_CRED_DEFAULT = 1500, IDC_CRED_WEB = 1501;
 inline constexpr int IDC_CRED_LOAD = 1502, IDC_CRED_LOGIN = 1503, IDC_CRED_REFRESH = 1504;
 inline constexpr int IDC_CRED_PREV = 1505, IDC_CRED_NEXT = 1506, IDC_CRED_IMPORT = 1507;
+inline constexpr int IDC_CRED_CHECKIN_ALL = 1508;
 inline constexpr int IDC_CRED_SLOT0 = 1510;
 inline constexpr int IDC_CRED_NAME = 3000, IDC_CRED_ENABLE = 3100, IDC_CRED_DELETE = 3200;
 inline constexpr int CRED_PAGE_SIZE = 12;

@@ -38,6 +38,14 @@ bool isTraeClientRunning();
 bool launchMultiOpen(const std::string& id, std::string& error);
 bool injectDesktopClient(const std::string& id, bool killRunning, std::string& error);
 void refreshAll();
+struct CheckinAllResult {
+    int succeeded = 0;
+    int already = 0;
+    int failed = 0;
+    int skipped = 0;
+    std::string summary;
+};
+void checkinAll(CheckinAllResult& out);
 bool setAutoCheckin(const std::string& id, bool enabled, std::string& error);
 long long checkinDay();
 bool hasDueCheckin(long long day, long long now);

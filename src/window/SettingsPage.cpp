@@ -12,7 +12,7 @@ using namespace visual;
 
 void WindowController::paintSettingsPage(Canvas& dc, int width, int) {
     paintPageHeader(dc, width, L"偏好设置");
-    paintPanel(dc, 32, 72, width - 64, 492);
+    paintPanel(dc, 32, 72, width - 64, 396);
     // —— 服务 ——
     paintGroupLabel(dc, 52, 96, L"服务");
     drawText(dc, L"监听端口", { 52, 132, 100, 36 }, FBody, C_TEXT,
@@ -22,19 +22,8 @@ void WindowController::paintSettingsPage(Canvas& dc, int width, int) {
     // —— 启动与托盘 ——
     paintGroupLabel(dc, 52, 200, L"启动与托盘");
     drawDivider(dc, 52, 366, width - 52);
-    // —— 自动化 ——
-    paintGroupLabel(dc, 52, 382, L"自动化");
-    drawText(dc, L"签到时间", { 326, 416, 74, 36 }, FBody, C_TEXT,
-             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    paintField(dc, pageSettings_, IDC_ED_HOUR);
-    drawText(dc, L"时", { 470, 416, 22, 36 }, FSmall, C_MUTED,
-             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    paintField(dc, pageSettings_, IDC_ED_MINUTE);
-    drawText(dc, L"分", { 558, 416, 22, 36 }, FSmall, C_MUTED,
-             DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    drawDivider(dc, 52, 468, width - 52);
     // —— 日志 ——
-    paintGroupLabel(dc, 52, 484, L"日志");
+    paintGroupLabel(dc, 52, 382, L"日志");
 }
 
 void WindowController::layoutSettingsPage() {
@@ -44,10 +33,7 @@ void WindowController::layoutSettingsPage() {
     place(pageSettings_, GetDlgItem(pageSettings_, IDC_CHK_AUTOSTART), { 52, 234, 240, 32 });
     place(pageSettings_, GetDlgItem(pageSettings_, IDC_CHK_STARTMIN), { 52, 276, 260, 32 });
     place(pageSettings_, GetDlgItem(pageSettings_, IDC_CHK_MINCLOSE), { 52, 318, 280, 32 });
-    place(pageSettings_, GetDlgItem(pageSettings_, IDC_CHK_CHECKIN), { 52, 418, 240, 32 });
-    placeField(pageSettings_, IDC_ED_HOUR);
-    placeField(pageSettings_, IDC_ED_MINUTE);
-    place(pageSettings_, GetDlgItem(pageSettings_, IDC_CHK_LOGGING), { 52, 516, 220, 32 });
+    place(pageSettings_, GetDlgItem(pageSettings_, IDC_CHK_LOGGING), { 52, 416, 220, 32 });
 }
 
 void WindowController::createSettingsControls() {
@@ -61,10 +47,6 @@ void WindowController::createSettingsControls() {
                 IDC_CHK_STARTMIN);
     makeControl(pageSettings_, L"关闭窗口时最小化到托盘", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY,
                 IDC_CHK_MINCLOSE);
-    makeControl(pageSettings_, L"每日自动签到总开关", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY,
-                IDC_CHK_CHECKIN);
-    makeControl(pageSettings_, L"", WS_VISIBLE | ES_NUMBER, IDC_ED_HOUR);
-    makeControl(pageSettings_, L"", WS_VISIBLE | ES_NUMBER, IDC_ED_MINUTE);
     makeControl(pageSettings_, L"开启日志", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY,
                 IDC_CHK_LOGGING);
     wchar_t value[64]{};
@@ -74,11 +56,6 @@ void WindowController::createSettingsControls() {
     setChecked(IDC_CHK_AUTOSTART, autostart::isEnabled());
     setChecked(IDC_CHK_STARTMIN, cfg.startMinimizedToTray);
     setChecked(IDC_CHK_MINCLOSE, cfg.minimizeToTrayOnClose);
-    setChecked(IDC_CHK_CHECKIN, cfg.checkinEnabled);
-    swprintf(value, 64, L"%02d", cfg.checkinHour);
-    setControlText(GetDlgItem(pageSettings_, IDC_ED_HOUR), value);
-    swprintf(value, 64, L"%02d", cfg.checkinMinute);
-    setControlText(GetDlgItem(pageSettings_, IDC_ED_MINUTE), value);
     setChecked(IDC_CHK_LOGGING, cfg.loggingEnabled);
 }
 
@@ -96,28 +73,13 @@ void WindowController::applySettingsInstant(HWND hwnd) {
         setControlText(GetDlgItem(pageSettings_, IDC_ED_PORT), value);
         return;
     }
-    GetWindowTextW(GetDlgItem(pageSettings_, IDC_ED_HOUR), value, 64);
-    int hour = _wtoi(value);
-    GetWindowTextW(GetDlgItem(pageSettings_, IDC_ED_MINUTE), value, 64);
-    int minute = _wtoi(value);
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-        MessageBoxW(hwnd, L"签到时间必须是 00:00 到 23:59。", L"设置无效", MB_ICONERROR);
-        swprintf(value, 64, L"%02d", cfg.checkinHour);
-        setControlText(GetDlgItem(pageSettings_, IDC_ED_HOUR), value);
-        swprintf(value, 64, L"%02d", cfg.checkinMinute);
-        setControlText(GetDlgItem(pageSettings_, IDC_ED_MINUTE), value);
-        return;
-    }
     bool listenerChanged = port != cfg.servicePort || isChecked(IDC_CHK_LAN) != cfg.allowLan;
     cfg.servicePort = port;
     cfg.allowLan = isChecked(IDC_CHK_LAN);
     if (cfg.allowLan && cfg.apiKey.empty()) cfg.apiKey = crypto::genApiKey();
     cfg.startMinimizedToTray = isChecked(IDC_CHK_STARTMIN);
     cfg.minimizeToTrayOnClose = isChecked(IDC_CHK_MINCLOSE);
-    cfg.checkinEnabled = isChecked(IDC_CHK_CHECKIN);
-    if (!cfg.checkinEnabled) checkinWorker_.request_stop();
-    cfg.checkinHour = hour;
-    cfg.checkinMinute = minute;
+    cfg.checkinEnabled = false;
     const bool previousLoggingEnabled = cfg.loggingEnabled;
     cfg.loggingEnabled = isChecked(IDC_CHK_LOGGING);
     bool wantAutostart = isChecked(IDC_CHK_AUTOSTART);

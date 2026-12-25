@@ -74,6 +74,7 @@ void WindowController::createCredentialsControls(){
     makeControl(pageCredentials_,L"导入 TXT 账号",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_IMPORT);
     makeControl(pageCredentials_,L"网页登录",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_LOGIN);
     makeControl(pageCredentials_,L"刷新积分",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_REFRESH);
+    makeControl(pageCredentials_,L"立即签到",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_CHECKIN_ALL);
     makeControl(pageCredentials_,L"上一页",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_PREV);
     makeControl(pageCredentials_,L"下一页",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_NEXT);
     for(int i=0;i<7;++i)makeControl(pageCredentials_,L"",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_SLOT0+i);
@@ -83,7 +84,6 @@ void WindowController::createCredentialsControls(){
         makeControl(pageCredentials_,L"多开",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_MULTI+i);
         makeControl(pageCredentials_,L"注入",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_INJECT+i);
         makeControl(pageCredentials_,L"删除",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_DELETE+i);
-        makeControl(pageCredentials_,L"",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_AUTOCHECKIN+i);
     }
     refreshCredentialsPage();
 }
@@ -94,6 +94,7 @@ void WindowController::layoutCredentialsPage(){
     place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_IMPORT),{52,174,142,36});
     place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_LOGIN),{206,174,112,36});
     place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_REFRESH),{330,174,112,36});
+    place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_CHECKIN_ALL),{454,174,112,36});
     const int pageSize = credVisibleRows(h);
     const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
     credentialPage_ = std::clamp(credentialPage_, 0, pages - 1);
@@ -110,7 +111,6 @@ void WindowController::layoutCredentialsPage(){
         bool enterprise=exists&&credentialRows_[rowIndex].enterprise;
         place(pageCredentials_,name,{table.edge[0]+10,y+(enterprise?7:(CredentialTableLayout::contentHeight-nameHeight)/2),table.edge[1]-table.edge[0]-20,nameHeight});
         const int actionX=table.edge[5]+(table.edge[6]-table.edge[5]-236)/2;
-        place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_AUTOCHECKIN+i),{table.edge[4]+(table.edge[5]-table.edge[4]-38)/2,y+8,38,CredentialTableLayout::checkinHeight});
         const int actionY=y+(CredentialTableLayout::contentHeight-32)/2;
         place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_ENABLE+i),{actionX,actionY,54,32});
         place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_MULTI+i),{actionX+60,actionY,54,32});
@@ -118,7 +118,6 @@ void WindowController::layoutCredentialsPage(){
         place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_DELETE+i),{actionX+180,actionY,54,32});
         for(int base:{IDC_CRED_NAME,IDC_CRED_ENABLE,IDC_CRED_MULTI,IDC_CRED_INJECT,IDC_CRED_DELETE})
             ShowWindow(GetDlgItem(pageCredentials_,base+i),exists?SW_SHOW:SW_HIDE);
-        ShowWindow(GetDlgItem(pageCredentials_,IDC_CRED_AUTOCHECKIN+i),exists&&!enterprise?SW_SHOW:SW_HIDE);
     }
     UsagePagerLayout pager{pageCredentials_,credentialPage_,pages,w,h,dpi::forWindow(pageCredentials_),!isWeb||credentialRows_.empty(),credentialPage_+1<pages};
     credentialPagerX_=layoutPager(pager,IDC_CRED_PREV,IDC_CRED_NEXT,IDC_CRED_SLOT0,credentialSlotPage_);
@@ -133,21 +132,19 @@ void WindowController::refreshCredentialsPage(){
     ShowWindow(GetDlgItem(pageCredentials_,IDC_CRED_IMPORT),SW_SHOW);
     ShowWindow(GetDlgItem(pageCredentials_,IDC_CRED_LOGIN),isWeb?SW_SHOW:SW_HIDE);
     ShowWindow(GetDlgItem(pageCredentials_,IDC_CRED_REFRESH),isWeb?SW_SHOW:SW_HIDE);
-    for(int id:{IDC_CRED_DEFAULT,IDC_CRED_WEB,IDC_CRED_IMPORT,IDC_CRED_LOGIN,IDC_CRED_REFRESH})enableControl(GetDlgItem(pageCredentials_,id),!working);
+    ShowWindow(GetDlgItem(pageCredentials_,IDC_CRED_CHECKIN_ALL),isWeb?SW_SHOW:SW_HIDE);
+    for(int id:{IDC_CRED_DEFAULT,IDC_CRED_WEB,IDC_CRED_IMPORT,IDC_CRED_LOGIN,IDC_CRED_REFRESH,IDC_CRED_CHECKIN_ALL})enableControl(GetDlgItem(pageCredentials_,id),!working);
     setControlText(GetDlgItem(pageCredentials_,IDC_CRED_IMPORT),credentialWorking_?L"导入中…":L"导入 TXT 账号");
     setControlText(GetDlgItem(pageCredentials_,IDC_CRED_LOGIN),credentials::busy()?L"等待登录…":L"网页登录");
     setControlText(GetDlgItem(pageCredentials_,IDC_CRED_REFRESH),credentialWorking_?L"处理中…":L"刷新积分");
+    setControlText(GetDlgItem(pageCredentials_,IDC_CRED_CHECKIN_ALL),credentialWorking_?L"签到中…":L"立即签到");
     for(int i=0;i<CRED_PAGE_SIZE;++i){int idx=credentialPage_*pageSize+i;bool exists=isWeb&&i<pageSize&&idx<(int)credentialRows_.size();
         for(int base:{IDC_CRED_NAME,IDC_CRED_ENABLE,IDC_CRED_MULTI,IDC_CRED_INJECT,IDC_CRED_DELETE})ShowWindow(GetDlgItem(pageCredentials_,base+i),exists?SW_SHOW:SW_HIDE);
-        ShowWindow(GetDlgItem(pageCredentials_,IDC_CRED_AUTOCHECKIN+i),exists&&!credentialRows_[idx].enterprise?SW_SHOW:SW_HIDE);
         if(!exists)continue;auto&r=credentialRows_[idx];auto name=GetDlgItem(pageCredentials_,IDC_CRED_NAME+i);if(GetFocus()!=name)setControlText(name,toWide(r.name).c_str());
         enableControl(name,!working);enableControl(GetDlgItem(pageCredentials_,IDC_CRED_ENABLE+i),!r.enabled&&!working);
         enableControl(GetDlgItem(pageCredentials_,IDC_CRED_MULTI+i),!working);
         enableControl(GetDlgItem(pageCredentials_,IDC_CRED_INJECT+i),!working);
         enableControl(GetDlgItem(pageCredentials_,IDC_CRED_DELETE+i),!working);
-        setChecked(IDC_CRED_AUTOCHECKIN+i,r.autoCheckin);
-        enableControl(GetDlgItem(pageCredentials_,IDC_CRED_AUTOCHECKIN+i),!working&&!r.enterprise);
-        InvalidateRect(GetDlgItem(pageCredentials_,IDC_CRED_AUTOCHECKIN+i),nullptr,FALSE);
     }
     layoutCredentialsPage();
     InvalidateRect(pageCredentials_,nullptr,FALSE);
@@ -160,7 +157,7 @@ void WindowController::paintCredentialsPage(Canvas& dc,int w,int h){
     paintPanel(dc,32,72,w-64,154);
     auto notice = credentialMessage_.empty() ? credentials::message() : credentialMessage_;
     if (!notice.empty()) {
-        int nx = !isWeb ? 210 : 458;
+        int nx = !isWeb ? 210 : 580;
         dc.text(toWide(notice),{nx,174,std::max(100,w-nx-52),36},FSmall,C_MUTED);
     }
     if(!isWeb) {
@@ -173,10 +170,11 @@ void WindowController::paintCredentialsPage(Canvas& dc,int w,int h){
     const int listH = std::max(280, h - 240 - 100);
     paintPanel(dc,32,240,w-64,listH);
     const CredentialTableLayout table(w);
-    const wchar_t* headings[]={L"账号名称（可编辑）",L"获取时间",L"积分",L"状态",L"每日签到",L"操作"};
+    const wchar_t* headings[]={L"账号名称（可编辑）",L"获取时间",L"积分",L"状态",L"今日签到",L"操作"};
     for(int column=0;column<6;++column)dc.text(headings[column],table.cell(column,252,28),FLabel,C_MUTED,{TextAlign::Center});
     drawDivider(dc,48,284,w-48);
     const int pageSize = credVisibleRows(h);
+    const long long todayDay = credentials::checkinDay();
     for(int i=0;i<pageSize;++i){int idx=credentialPage_*pageSize+i;if(idx>=(int)credentialRows_.size())break;auto&r=credentialRows_[idx];int y=CredentialTableLayout::top+i*CredentialTableLayout::rowHeight;
         if(i%2)dc.fill({48,y,w-96,CredentialTableLayout::contentHeight},C_ROW_STRIPE);
         if(i>0)drawDivider(dc,48,y-1,w-48);
@@ -185,8 +183,23 @@ void WindowController::paintCredentialsPage(Canvas& dc,int w,int h){
         wchar_t credit[40];swprintf(credit,40,L"%.1f",r.credits);auto amount=!r.creditError.empty()?L"刷新失败":r.credits<0?L"未查询":credit;
         dc.text(r.enterprise?L"—":amount,table.cell(2,y,CredentialTableLayout::contentHeight),FBody,C_TEXT,{TextAlign::Center});
         dc.text(r.enabled?L"已启用":L"未启用",table.cell(3,y,CredentialTableLayout::contentHeight),FBody,r.enabled?C_SUCCESS:C_MUTED,{TextAlign::Center});
-        if(r.enterprise)dc.text(L"不适用",table.cell(4,y,CredentialTableLayout::contentHeight),FSmall,C_MUTED,{TextAlign::Center});
-        else dc.text(checkinHint(r),table.cell(4,y+32,20),FSmall,C_MUTED,{TextAlign::Center});
+        const wchar_t* chkText = L"未签到";
+        COLORREF chkColor = C_MUTED;
+        if (r.enterprise) {
+            chkText = L"不适用";
+        } else if (r.checkinDay == todayDay) {
+            if (r.checkinResult == 0 || r.checkinResult == 1 || r.checkinResult == -2) {
+                chkText = L"已签到";
+                chkColor = C_SUCCESS;
+            } else if (r.checkinResult == -3) {
+                chkText = L"待确认";
+                chkColor = C_AMBER;
+            } else if (r.checkinResult == -1) {
+                chkText = L"签到失败";
+                chkColor = C_CORAL;
+            }
+        }
+        dc.text(chkText, table.cell(4,y,CredentialTableLayout::contentHeight), FBody, chkColor, {TextAlign::Center});
     }
     if(credentialRows_.empty()){dc.text(L"暂无凭据，请点击「导入 TXT 账号」或「网页登录」添加。",{48,308,w-96,44},FBody,C_MUTED,{TextAlign::Center});return;}
     const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
@@ -225,7 +238,17 @@ bool WindowController::credentialCommand(int id,int code,HWND control){
     }
     else if(id==IDC_CRED_LOGIN){credentials::startLogin(error);}
     else if(id==IDC_CRED_REFRESH){if(!credentialWorking_.exchange(true))credentialWorker_=std::jthread([this]{credentials::refreshAll();credentialWorking_=false;PostMessageW(hwnd_,WM_APP_CRED_IMPORT_DONE,1,0);});}
-    else if(id>=IDC_CRED_AUTOCHECKIN&&id<IDC_CRED_AUTOCHECKIN+CRED_PAGE_SIZE){int idx=credentialPage_*pageSize+id-IDC_CRED_AUTOCHECKIN;if(idx<(int)credentialRows_.size())credentials::setAutoCheckin(credentialRows_[idx].id,!credentialRows_[idx].autoCheckin,error);}
+    else if(id==IDC_CRED_CHECKIN_ALL){
+        if(!credentialWorking_.exchange(true))
+            credentialWorker_=std::jthread([this]{
+                credentials::CheckinAllResult res;
+                credentials::checkinAll(res);
+                credentialMessage_=res.summary;
+                credentialImportError_=false;
+                credentialWorking_=false;
+                PostMessageW(hwnd_,WM_APP_CRED_IMPORT_DONE,1,0);
+            });
+    }
     else if(id==IDC_CRED_PREV){credentialPage_=std::max(0,credentialPage_-1);}
     else if(id==IDC_CRED_NEXT){++credentialPage_;}
     else if(id>=IDC_CRED_SLOT0&&id<IDC_CRED_SLOT0+7){int page=credentialSlotPage_[id-IDC_CRED_SLOT0];if(page>0)credentialPage_=page-1;}

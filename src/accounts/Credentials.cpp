@@ -550,6 +550,77 @@ void saveCheckinResult(const Account& account, long long day, int result) {
     commit(next);
 }
 
+void checkinAll(CheckinAllResult& out) {
+    out = CheckinAllResult{};
+    if (webLogin::busy() || refreshing.exchange(true)) {
+        out.summary = "正在处理其他任务，请稍候";
+        return;
+    }
+    struct Reset { ~Reset() { refreshing = false; } } reset;
+    std::vector<std::string> ids;
+    {
+        std::lock_guard lock(guard);
+        for (size_t i = 0; i < registry["rows"].size(); ++i)
+            ids.push_back(str(registry["rows"][i], "id"));
+    }
+    std::map<std::string, int> results;
+    for (const auto& id : ids) {
+        std::shared_ptr<Account> account;
+        const auto day = checkinDay();
+        try {
+            {
+                std::lock_guard lock(guard);
+                int i = find(id);
+                if (i < 0) continue;
+                const Json& row = registry["rows"][i];
+                if (str(row, "accountType") == "saas") {
+                    ++out.skipped;
+                    continue;
+                }
+                if (row.get("checkinDay", Json(0)).asInt() == day) {
+                    int prev = (int)row.get("checkinResult", Json(2)).asInt();
+                    if (prev == 0 || prev == 1 || prev == -2) {
+                        ++out.already;
+                        continue;
+                    }
+                }
+                auto active = AccountPool::instance().accounts();
+                if (!active.empty() && active.front()->auth.credentialId == id) account = active.front();
+                else account = load(row);
+            }
+            if (account->auth.isSaas() || account->auth.userId.empty()) {
+                ++out.skipped;
+                continue;
+            }
+            const auto key = account->editionId + ":" + account->auth.userId;
+            const auto prior = results.find(key);
+            int result = prior == results.end() ? AccountPool::instance().doCheckin(*account) : prior->second;
+            if (prior != results.end() && result >= 0)
+                AccountPool::instance().refreshCredits(account.get());
+            results[key] = result;
+            saveCheckinResult(*account, day, result);
+            if (result == 0) ++out.succeeded;
+            else if (result == 1 || result == -2) ++out.already;
+            else ++out.failed;
+        } catch (const std::exception& e) {
+            LOG_W("一键签到失败: %s", e.what());
+            ++out.failed;
+            std::lock_guard lock(guard);
+            int i = find(id);
+            if (i >= 0) {
+                registry["rows"][i].set("checkinDay", Json(day));
+                registry["rows"][i].set("checkinResult", Json(-1));
+                registry["rows"][i].set("checkinRetryAt", Json((int64_t)time(nullptr) + 15 * 60));
+                try { commit(registry); } catch (...) {}
+            }
+        }
+    }
+    out.summary = "一键签到完成：新签 " + std::to_string(out.succeeded) +
+                  "，已签 " + std::to_string(out.already);
+    if (out.failed > 0) out.summary += "，失败 " + std::to_string(out.failed);
+    if (out.skipped > 0) out.summary += "，跳过 " + std::to_string(out.skipped);
+}
+
 void runAutoCheckins(std::stop_token stop) {
     // 与列表的批量刷新互斥，避免同一非活动账号的两个副本同时轮换 refresh token。
     if (webLogin::busy() || refreshing.exchange(true)) return;

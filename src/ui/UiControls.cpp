@@ -79,6 +79,7 @@ constexpr CtrlDef kCtrlDefs[] = {
     { IDC_CRED_IMPORT, Ck::PrimaryBtn, FBody, PAGE_CREDENTIALS },
     { IDC_CRED_LOGIN, Ck::Btn, FBody, PAGE_CREDENTIALS },
     { IDC_CRED_REFRESH, Ck::Btn, FBody, PAGE_CREDENTIALS },
+    { IDC_CRED_CHECKIN_ALL, Ck::Btn, FBody, PAGE_CREDENTIALS },
     { IDC_CRED_PREV, Ck::PagerBtn, FBody, PAGE_CREDENTIALS },
     { IDC_CRED_NEXT, Ck::PagerBtn, FBody, PAGE_CREDENTIALS },
     { IDC_NAV_STATUS, Ck::NavTab, FTab, PAGE_STATUS },
