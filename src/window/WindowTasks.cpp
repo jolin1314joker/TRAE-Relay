@@ -65,6 +65,11 @@ void WindowController::tickSecond(HWND hwnd) {
     if (visible && activePage_ == PAGE_USAGE && pageUsage_ && (tick % 2 == 0))
         loadUsagePage(false);
     if(visible && activePage_ == PAGE_CREDENTIALS) refreshCredentialsPage();
+    if(visible && activePage_ == PAGE_MODELS && pageModels_) {
+        if (catalogVer != modelCatalogVerOnModels_ || (tick % 15 == 0)) {
+            refreshModelsPage();
+        }
+    }
 }
 
 } // namespace ui

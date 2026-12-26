@@ -50,6 +50,16 @@ LRESULT WindowController::handlePageMessage(HWND hwnd, UINT msg, WPARAM wp, LPAR
             }
             return 0;
         }
+        if (page == PAGE_MODELS && !modelPageRows_.empty()) {
+            const int pageSize = modelVisibleRows(logicalHeight(hwnd));
+            const int pages = std::max(1, ((int)modelPageRows_.size() + pageSize - 1) / pageSize);
+            const int next = std::clamp(modelPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
+            if (next != modelPage_) {
+                modelPage_ = next;
+                refreshModelsPage();
+            }
+            return 0;
+        }
         break;
     }
     case WM_LBUTTONDOWN: {
@@ -143,6 +153,16 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         }
         if (activePage_ == PAGE_USAGE && !usageRows_.empty()) {
             scrollUsageTo(usageScroll_ + (delta > 0 ? -2 : 2));
+            return 0;
+        }
+        if (activePage_ == PAGE_MODELS && !modelPageRows_.empty()) {
+            const int pageSize = modelVisibleRows(logicalHeight(pageModels_));
+            const int pages = std::max(1, ((int)modelPageRows_.size() + pageSize - 1) / pageSize);
+            const int next = std::clamp(modelPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
+            if (next != modelPage_) {
+                modelPage_ = next;
+                refreshModelsPage();
+            }
             return 0;
         }
         break;
@@ -253,9 +273,16 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 else if (def->kind == Ck::EffortBtn) state.selected = effortFromId(id) == effort_;
                 else if (def->kind == Ck::Check) state.checked = isChecked(id);
                 else if (def->kind == Ck::PagerSlot) {
-                    const bool credential = def->page == PAGE_CREDENTIALS;
-                    int page = credential ? credentialSlotPage_[id - IDC_CRED_SLOT0] : pagerSlotPage_[id - IDC_PAGER_SLOT0];
-                    state.selected = page > 0 && page - 1 == (credential ? credentialPage_ : usagePageIdx_);
+                    if (def->page == PAGE_CREDENTIALS) {
+                        int page = credentialSlotPage_[id - IDC_CRED_SLOT0];
+                        state.selected = page > 0 && page - 1 == credentialPage_;
+                    } else if (def->page == PAGE_MODELS) {
+                        int page = modelSlotPage_[id - IDC_MOD_SLOT0];
+                        state.selected = page > 0 && page - 1 == modelPage_;
+                    } else {
+                        int page = pagerSlotPage_[id - IDC_PAGER_SLOT0];
+                        state.selected = page > 0 && page - 1 == usagePageIdx_;
+                    }
                 }
             }
             drawOwnerButton(draw, state);
@@ -272,6 +299,7 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         int code = HIWORD(wp);
         const CtrlDef* def = ctrlDef(id);
         if (credentialCommand(id,code,reinterpret_cast<HWND>(lp))) return 0;
+        if (modelsCommand(id,code,reinterpret_cast<HWND>(lp))) return 0;
         if (id == IDC_BTN_THEME && code == BN_CLICKED) {
             themeManual_ = true;
             toggleDarkMode();
@@ -398,6 +426,11 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 MessageBoxW(hwnd, toWide(credentialMessage_).c_str(), L"导入 TXT 账号", MB_OK | MB_ICONWARNING);
             }
             credentialImportError_ = false;
+        }
+        return 0;
+    case WM_APP_MODEL_PROBE_DONE:
+        if (uiCreated_) {
+            refreshModelsPage();
         }
         return 0;
     case WM_APP_TRAY: {

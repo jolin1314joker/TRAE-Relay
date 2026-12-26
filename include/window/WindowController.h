@@ -5,6 +5,7 @@
 #include "upstream/ModelCatalog.h"
 #include <atomic>
 #include <map>
+#include <mutex>
 #include <shellapi.h>
 #include <thread>
 
@@ -26,6 +27,7 @@ private:
     static constexpr UINT WM_APP_CHECKIN_DONE = WM_APP + 2;
     static constexpr UINT WM_APP_CREDITS_DONE = WM_APP + 3;
     static constexpr UINT WM_APP_CRED_IMPORT_DONE = WM_APP + 4;
+    static constexpr UINT WM_APP_MODEL_PROBE_DONE = WM_APP + 5;
     enum Timers { kTimerSecond = 1, kTimerSavedHint, kTimerCreditsHint = 4, kTimerApiKeyHint };
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK pageProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -38,6 +40,24 @@ private:
     HWND pageSettings_ = nullptr;
     HWND pageUsage_ = nullptr;
     HWND pageCredentials_ = nullptr, navCredentials_ = nullptr;
+    HWND pageModels_ = nullptr, navModels_ = nullptr;
+    int modelPage_ = 0, modelPagerX_ = 0, modelSlotPage_[7] = {};
+    struct ModelProbeState { int state = 0; std::string detail; }; // 0=未测 1=检测中 2=可用 -1=不可用
+    std::mutex modelProbeMtx_;
+    std::map<std::string, ModelProbeState> modelProbes_;
+    std::string modelProbeAccountKey_;
+    std::atomic<bool> modelProbing_{false};
+    std::atomic<bool> modelProbeCancel_{false};
+    std::jthread modelProbeWorker_;
+    std::string modelPageMessage_;
+    int modelCatalogVerOnModels_ = -1;
+    std::vector<ModelCaps> modelPageRows_;
+    void createModelsPageControls();
+    void layoutModelsPage();
+    void paintModelsPage(visual::Canvas& dc, int width, int height);
+    void refreshModelsPage();
+    bool modelsCommand(int id, int code, HWND control);
+    void startModelProbe(const std::vector<std::string>& configNames);
     int credentialPage_ = 0;
     int credentialPagerX_ = 0, credentialSlotPage_[7] = {};
     std::vector<CredentialRow> credentialRows_;

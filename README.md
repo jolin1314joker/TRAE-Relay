@@ -2,8 +2,8 @@
   <img src="docs/images/logo.png" width="112" height="112" alt="TRAE-Relay Icon" />
   <h1>TRAE-Relay</h1>
   <p>
-    <strong>Windows 原生 Trae 本地反代工具，支持 Prompt Cache、TXT 直导、批量签到、多开与本机注入</strong><br />
-    <em>Native Windows OpenAI-compatible local relay for Trae CN with Prompt Caching, TXT import, batch check-in, multi-instance launch &amp; desktop injection</em>
+    <strong>Windows 原生 Trae 本地反代工具，支持 Prompt Cache、模型管理、TXT 直导、批量签到、多开与本机注入</strong><br />
+    <em>Native Windows OpenAI-compatible local relay for Trae CN with Prompt Caching, model management, TXT import, batch check-in, multi-instance launch &amp; desktop injection</em>
   </p>
 
   [![Platform](https://img.shields.io/badge/Platform-Windows_10%2F11_x64-007AFF.svg?style=flat-square)](https://github.com/jolin1314joker/TRAE-Relay)
@@ -27,9 +27,9 @@
 
 ## ✨ 项目简介 / Overview
 
-**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目采用原生 **Raw v2 通道（`/api/ide/v2/llm_raw_chat`）** 保留结构化多轮消息、Prompt Cache 命中与多模态/工具调用，支持浅/深色外观切换，提供完整的**缓存命中率、精确总 Token、首字耗时 (TTFT) 与生成速度 (t/s)** 实时监控，并整合了号商 TXT/续期 JSON 直导、一键批量签到、独立多开实例启动与本机桌面客户端凭据注入能力。
+**中文**：`TRAE-Relay` 是一款轻量级的 Windows 原生 C++20 / Direct2D 单文件工具，可将 Trae 国内版账号转接为本地 OpenAI 兼容 API（支持 `/v1/chat/completions` 与 `/v1/responses`），无需 Python、Node.js 或 Docker。本项目采用原生 **Raw v2 通道（`/api/ide/v2/llm_raw_chat`）** 保留结构化多轮消息、Prompt Cache 命中与多模态/工具调用，支持浅/深色外观切换，提供完整的**模型管理（思考档位、实时倍率、可用性实测与对外开关）**以及**缓存命中率、精确总 Token、首字耗时 (TTFT) 与生成速度 (t/s)** 实时监控，并整合了号商 TXT/续期 JSON 直导、一键批量签到、独立多开实例启动与本机桌面客户端凭据注入能力。
 
-**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Powered by the native **Raw v2 channel (`/api/ide/v2/llm_raw_chat`)** to preserve structured history, Prompt Caching, multimodal inputs, and native tool calling, it includes light/dark appearance switching, **cache hit rate / accurate total tokens / TTFT / tok/s** real-time telemetry, direct TXT/JSON account import, one-click batch check-in, isolated multi-instance launching, and desktop client credential injection.
+**English**: `TRAE-Relay` is a lightweight native Windows C++20 / Direct2D single-binary relay that exposes Trae CN accounts as local OpenAI-compatible APIs (`/v1/chat/completions` and `/v1/responses`) with zero Python, Node.js, or Docker dependencies. Powered by the native **Raw v2 channel (`/api/ide/v2/llm_raw_chat`)** to preserve structured history, Prompt Caching, multimodal inputs, and native tool calling, it includes light/dark appearance switching, **Model Management (effort levels, live rates, availability probing & exposure toggles)**, **cache hit rate / accurate total tokens / TTFT / tok/s** real-time telemetry, direct TXT/JSON account import, one-click batch check-in, isolated multi-instance launching, and desktop client credential injection.
 
 ---
 
@@ -37,20 +37,24 @@
 
 <table>
   <tr>
-    <td align="center" width="25%">
+    <td align="center" width="20%">
       <img src="docs/images/01-overview.png" alt="运行总览 / Overview" width="100%" /><br />
       <sub><b>运行总览</b><br />Overview</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/images/02-credentials.png" alt="凭据管理 / Credentials" width="100%" /><br />
-      <sub><b>凭据管理</b><br />Credentials</sub>
+    <td align="center" width="20%">
+      <img src="docs/images/02-models.png" alt="模型管理 / Models" width="100%" /><br />
+      <sub><b>模型管理</b><br />Models</sub>
     </td>
-    <td align="center" width="25%">
+    <td align="center" width="20%">
       <img src="docs/images/03-usage.png" alt="使用记录 / Usage" width="100%" /><br />
       <sub><b>使用记录</b><br />Usage</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/images/04-settings.png" alt="偏好设置 / Settings" width="100%" /><br />
+    <td align="center" width="20%">
+      <img src="docs/images/04-credentials.png" alt="凭据管理 / Credentials" width="100%" /><br />
+      <sub><b>凭据管理</b><br />Credentials</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/images/05-settings.png" alt="偏好设置 / Settings" width="100%" /><br />
       <sub><b>偏好设置</b><br />Settings</sub>
     </td>
   </tr>
@@ -63,6 +67,7 @@
 | 模块 / Module | 中文说明 | English Description |
 | :--- | :--- | :--- |
 | **外观与交互** | 左侧导航栏布局，支持浅/深色外观跟随系统（可手动切换），流畅的状态过渡效果（尊重系统减少动画设置）。 | Sidebar navigation with system-synced light/dark appearance switching (plus manual toggle) and smooth transitions respecting reduced-motion settings. |
+| **模型管理** | 位于「运行总览」正下方，展示当前账号视角下的全部模型、`Max 1M` 能力标注、中文思考强度档位（`低 / 高 / 极高`）、实时倍率与折扣标签（闲时/限时/补贴/会员价）；结合目录权限字段与一键/单行 **「实测可用性」** 探测（Raw v2 首字即断，不写入使用记录）直观区分可用与受限模型；每行开关可即时启用或隐藏 `/v1/models` 中的对外暴露并持久化到 `config.json`。 | Dedicated page under Overview listing all models for the active account with `Max 1M` capability badges, localized reasoning effort tiers, live effective rates and discount tags (off-peak/limited/subsidy/member), directory restrictions plus batch/per-row live Raw v2 probing (aborts on first token without logging usage), and per-model exposure toggles persisted to `config.json`. |
 | **一键批量签到** | 凭据管理页提供 **「立即签到」** 按钮，一键为全部托管个人账号签到并展示结果汇总，每行直接显示 **「已签到 / 未签到」** 状态。 | One-click **Check-in All** button in Credentials to check in all managed personal accounts with a summary report and per-row **Checked-in / Pending** status. |
 | **TXT / JSON 账号直导** | 兼容 `accounts` / `items` 数组与单对象结构，自动解码 JWT 提取 `userId`/`exp`、预刷新临近过期令牌并注册独立设备 ID，DPAPI 加密保存；自动拦截已过期且 `RefreshToken` 失效的旧文件并弹窗提示。 | Supports `accounts`/`items` arrays and single account objects, parses JWT claims, auto-refreshes expiring tokens, registers isolated device IDs, stores credentials via Windows DPAPI, and rejects dead expired files with clear guidance. |
 | **多开与本机注入** | 托管凭据每行支持 **「多开」**（生成独立 `trae-profiles/` 目录并通过 `--user-data-dir` 启动独立 `Trae CN.exe`）与 **「注入」**（AES-128-CBC 加密写入 `%APPDATA%\Trae CN\User\globalStorage\storage.json` 并拉起客户端）。 | Per-account **Multi-Open** (isolated `trae-profiles/` launched via `--user-data-dir`) and **Desktop Inject** (AES-128-CBC `tc` format written atomically into `%APPDATA%\Trae CN\User\globalStorage\storage.json`). |
@@ -97,7 +102,7 @@
 .\TraeRelay.exe --tray           # 启动后常驻系统托盘
 .\TraeRelay.exe --serve          # 无界面运行 API 服务
 .\TraeRelay.exe --config path    # 指定 config.json 路径
-.\TraeRelay.exe --snapshot dir   # 渲染四页 UI PNG 快照后退出
+.\TraeRelay.exe --snapshot dir   # 渲染五页 UI PNG 快照后退出
 .\TraeRelay.exe --version        # 输出版本号
 ```
 

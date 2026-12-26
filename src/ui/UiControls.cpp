@@ -32,6 +32,9 @@ int credRowIndex(int id) {
     for (int base : { IDC_CRED_ENABLE, IDC_CRED_DELETE, IDC_CRED_MULTI, IDC_CRED_INJECT, IDC_CRED_AUTOCHECKIN }) {
         if (id >= base && id < base + CRED_PAGE_SIZE) return id - base;
     }
+    for (int base : { IDC_MOD_TOGGLE, IDC_MOD_PROBE }) {
+        if (id >= base && id < base + MOD_PAGE_SIZE) return id - base;
+    }
     return -1;
 }
 void startAnimTimer(HWND hwnd) {
@@ -83,8 +86,13 @@ constexpr CtrlDef kCtrlDefs[] = {
     { IDC_CRED_PREV, Ck::PagerBtn, FBody, PAGE_CREDENTIALS },
     { IDC_CRED_NEXT, Ck::PagerBtn, FBody, PAGE_CREDENTIALS },
     { IDC_NAV_STATUS, Ck::NavTab, FTab, PAGE_STATUS },
+    { IDC_NAV_MODELS, Ck::NavTab, FTab, PAGE_MODELS },
     { IDC_NAV_USAGE, Ck::NavTab, FTab, PAGE_USAGE },
     { IDC_NAV_SETTINGS, Ck::NavTab, FTab, PAGE_SETTINGS },
+    { IDC_MOD_REFRESH, Ck::Btn, FBody, PAGE_MODELS },
+    { IDC_MOD_PROBE_ALL, Ck::PrimaryBtn, FBody, PAGE_MODELS },
+    { IDC_MOD_PREV, Ck::PagerBtn, FBody, PAGE_MODELS },
+    { IDC_MOD_NEXT, Ck::PagerBtn, FBody, PAGE_MODELS },
     { IDC_ED_BASEURL, Ck::Edit, FValue, PAGE_STATUS, baseUrlBox },
     { IDC_ED_APIKEY, Ck::Edit, FValue, PAGE_STATUS, apiKeyBox },
     { IDC_BTN_COPYURL, Ck::Btn, FBody, PAGE_STATUS, nullptr, ButtonIcon::Copy },
@@ -119,6 +127,12 @@ constexpr CtrlDef kCtrlDefs[] = {
 const CtrlDef* ctrlDef(int id) {
     static const CtrlDef slot{IDC_CRED_SLOT0,Ck::PagerSlot,FBody,PAGE_CREDENTIALS};
     if(id>=IDC_CRED_SLOT0 && id<IDC_CRED_SLOT0+7)return &slot;
+    static const CtrlDef modSlot{IDC_MOD_SLOT0,Ck::PagerSlot,FBody,PAGE_MODELS};
+    if(id>=IDC_MOD_SLOT0 && id<IDC_MOD_SLOT0+7)return &modSlot;
+    static const CtrlDef modToggle{IDC_MOD_TOGGLE,Ck::Check,FSmall,PAGE_MODELS};
+    static const CtrlDef modProbe{IDC_MOD_PROBE,Ck::Btn,FSmall,PAGE_MODELS};
+    if(id>=IDC_MOD_TOGGLE && id<IDC_MOD_TOGGLE+MOD_PAGE_SIZE)return &modToggle;
+    if(id>=IDC_MOD_PROBE && id<IDC_MOD_PROBE+MOD_PAGE_SIZE)return &modProbe;
     static const CtrlDef name{IDC_CRED_NAME,Ck::Edit,FBody,PAGE_CREDENTIALS};
     static const CtrlDef enable{IDC_CRED_ENABLE,Ck::Btn,FBody,PAGE_CREDENTIALS};
     static const CtrlDef remove{IDC_CRED_DELETE,Ck::DestructiveBtn,FBody,PAGE_CREDENTIALS};
@@ -428,8 +442,9 @@ void drawOwnerButton(const DRAWITEMSTRUCT* item, ButtonState state) {
     if (kind == Ck::Check) {
         const int cy = box.h / 2;
         const int trackW = 36, trackH = 20;
-        const bool isCompactCheck = (def->id >= IDC_CRED_AUTOCHECKIN && def->id < IDC_CRED_AUTOCHECKIN + CRED_PAGE_SIZE);
-        R track{0, cy - trackH / 2, trackW, trackH};
+        const bool isCompactCheck = (def->id >= IDC_CRED_AUTOCHECKIN && def->id < IDC_CRED_AUTOCHECKIN + CRED_PAGE_SIZE) ||
+                                    (def->id >= IDC_MOD_TOGGLE && def->id < IDC_MOD_TOGGLE + MOD_PAGE_SIZE);
+        R track{isCompactCheck ? (box.w - trackW) / 2 : 0, cy - trackH / 2, trackW, trackH};
         COLORREF activeTrack = pressed ? C_ACCENT_PRESS : C_SUCCESS;
         COLORREF offTrack = pressed ? C_BORDER : C_TOGGLE_OFF;
         COLORREF trackColor = disabled ? C_DISABLED_BG : lerpColor(offTrack, activeTrack, anim.check);
@@ -496,7 +511,7 @@ void drawOwnerButton(const DRAWITEMSTRUCT* item, ButtonState state) {
     canvas.roundRect(box, radius, background, border, 1.f);
     if (kind == Ck::PagerBtn) {
         const float cx = box.x + box.w * 0.5f, cy = box.y + box.h * 0.5f;
-        const float direction = (def->id == IDC_BTN_PAGE_PREV || def->id == IDC_CRED_PREV) ? -1.f : 1.f;
+        const float direction = (def->id == IDC_BTN_PAGE_PREV || def->id == IDC_CRED_PREV || def->id == IDC_MOD_PREV) ? -1.f : 1.f;
         const Point arrow[] = {
             {cx - direction * 3, cy - 5.5f},
             {cx + direction * 3, cy},

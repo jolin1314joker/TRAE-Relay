@@ -12,6 +12,8 @@ WindowController::WindowController()
 
 WindowController::~WindowController() {
     credentials::stopLogin();
+    modelProbeCancel_.store(true);
+    if(modelProbeWorker_.joinable()) modelProbeWorker_.join();
     if(credentialWorker_.joinable())credentialWorker_.join();
     startupWorker_.request_stop();
     creditsWorker_.request_stop();
@@ -61,6 +63,7 @@ LRESULT CALLBACK WindowController::pageProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 HWND WindowController::pageHwnd(int page) {
     switch (page) {
     case PAGE_STATUS: return pageStatus_;
+    case PAGE_MODELS: return pageModels_;
     case PAGE_SETTINGS: return pageSettings_;
     case PAGE_CREDENTIALS: return pageCredentials_;
     default: return pageUsage_;
@@ -90,7 +93,7 @@ void WindowController::applyTheme(HWND hwnd) {
         SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(brCanvas_));
         configureTitleBar(hwnd);
     }
-    for (HWND page : { pageStatus_, pageUsage_, pageCredentials_, pageSettings_ }) {
+    for (HWND page : { pageStatus_, pageModels_, pageUsage_, pageCredentials_, pageSettings_ }) {
         if (page && IsWindow(page)) {
             SetClassLongPtrW(page, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(brCanvas_));
         }

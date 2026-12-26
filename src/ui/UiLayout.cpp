@@ -23,6 +23,9 @@ UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll) {
 int credVisibleRows(int height) {
     return std::clamp((height - 100 - kCredListTop) / kCredRowH, 1, CRED_PAGE_SIZE);
 }
+int modelVisibleRows(int height) {
+    return std::clamp((height - 100 - kModelListTop) / kModelRowH, 1, MOD_PAGE_SIZE);
+}
 int pagerY(int height) { return height - 86; }
 
 UsageCols usageColumns(int width) {

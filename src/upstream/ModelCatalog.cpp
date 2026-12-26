@@ -144,6 +144,22 @@ static void capsFromModelJson(const Json& m, ModelCaps& c) {
     if (dcc && dcc->isString() && !dcc->asString().empty()) {
         Json dccObj;
         if (Json::parse(dcc->asString(), dccObj) && dccObj.isObject()) {
+            for (const char* k : { "member_only", "only_member", "need_member", "pro_only", "vip_only", "is_pro_only" }) {
+                const Json* v = dccObj.find(k);
+                if (v && v->isBool() && v->asBool()) c.memberOnly = true;
+            }
+            for (const char* k : { "available", "can_use", "usable", "is_available" }) {
+                const Json* v = dccObj.find(k);
+                if (v && v->isBool() && !v->asBool()) c.catalogAvailable = false;
+            }
+            for (const char* k : { "disabled", "is_disabled", "locked" }) {
+                const Json* v = dccObj.find(k);
+                if (v && v->isBool() && v->asBool()) c.catalogAvailable = false;
+            }
+            if (c.unavailableReason.empty()) {
+                std::string rs = jstr(dccObj, { "disable_reason", "unavailable_reason", "lock_reason" }, "");
+                if (!rs.empty()) c.unavailableReason = rs;
+            }
             auto num = [](const Json* v) -> double {
                 return v && v->isNumber() && v->asDouble() > 0 ? v->asDouble() : 0;
             };
@@ -309,6 +325,29 @@ static void capsFromModelJson(const Json& m, ModelCaps& c) {
             c.supportThinking = true;
         }
     }
+    // 可用性 / 会员限制信号（在条目、display_config、display_contact_config 中均扫描）
+    auto scanAvail = [&](const Json& obj) {
+        if (!obj.isObject()) return;
+        for (const char* k : { "available", "can_use", "usable", "is_available" }) {
+            const Json* v = obj.find(k);
+            if (v && v->isBool() && !v->asBool()) c.catalogAvailable = false;
+        }
+        for (const char* k : { "disabled", "is_disabled", "locked" }) {
+            const Json* v = obj.find(k);
+            if (v && v->isBool() && v->asBool()) c.catalogAvailable = false;
+        }
+        for (const char* k : { "member_only", "only_member", "need_member", "pro_only", "vip_only", "is_pro_only" }) {
+            const Json* v = obj.find(k);
+            if (v && v->isBool() && v->asBool()) c.memberOnly = true;
+        }
+        if (c.unavailableReason.empty()) {
+            std::string rs = jstr(obj, { "disable_reason", "unavailable_reason", "lock_reason" }, "");
+            if (!rs.empty()) c.unavailableReason = rs;
+        }
+    };
+    scanAvail(m);
+    if (dc && dc->isObject()) scanAvail(*dc);
+    if (featObj.isObject()) scanAvail(featObj);
     // 视觉能力：模型条目与 features 对象两处都扫；无明确信号默认 true 透传。
     bool sawSignal = false, vision = false;
     detectVision(m, sawSignal, vision);
@@ -326,6 +365,10 @@ static void mergeCaps(ModelCaps& dst, const ModelCaps& src) {
     if (dst.configSource == 0) dst.configSource = src.configSource;
     dst.maxMode = dst.maxMode || src.maxMode;
     dst.ideChatCapable = dst.ideChatCapable || src.ideChatCapable;
+    dst.catalogAvailable = dst.catalogAvailable || src.catalogAvailable;
+    dst.memberOnly = dst.memberOnly && src.memberOnly;
+    if (dst.unavailableReason.empty() && !src.unavailableReason.empty())
+        dst.unavailableReason = src.unavailableReason;
     if (dst.ideFunction.empty() && !src.ideFunction.empty()) dst.ideFunction = src.ideFunction;
     if (src.ideChatCapable &&
         src.modelName.find("__dev") != std::string::npos)

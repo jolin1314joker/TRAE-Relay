@@ -6,6 +6,7 @@
 namespace ui::visual {
 // Main navigation
 inline constexpr int IDC_NAV_STATUS = 1001;
+inline constexpr int IDC_NAV_MODELS = 1002;
 inline constexpr int IDC_NAV_SETTINGS = 1003;
 inline constexpr int IDC_NAV_USAGE = 1004;
 inline constexpr int IDC_NAV_CREDENTIALS = 1005;
@@ -50,7 +51,12 @@ inline constexpr int IDC_CRED_NAME = 3000, IDC_CRED_ENABLE = 3100, IDC_CRED_DELE
 inline constexpr int CRED_PAGE_SIZE = 12;
 inline constexpr int IDC_CRED_AUTOCHECKIN = 3300;
 inline constexpr int IDC_CRED_MULTI = 3400, IDC_CRED_INJECT = 3500;
-enum PageIndex { PAGE_STATUS = 0, PAGE_USAGE, PAGE_SETTINGS, PAGE_CREDENTIALS };
+inline constexpr int IDC_MOD_REFRESH = 1600, IDC_MOD_PROBE_ALL = 1601;
+inline constexpr int IDC_MOD_PREV = 1602, IDC_MOD_NEXT = 1603;
+inline constexpr int IDC_MOD_SLOT0 = 1610;
+inline constexpr int MOD_PAGE_SIZE = 12;
+inline constexpr int IDC_MOD_TOGGLE = 3600, IDC_MOD_PROBE = 3700;
+enum PageIndex { PAGE_STATUS = 0, PAGE_MODELS, PAGE_USAGE, PAGE_SETTINGS, PAGE_CREDENTIALS };
 
 // ===== 控件描述表 =====
 // 每个控件在此登记身份、字体、所属页及字段外框。

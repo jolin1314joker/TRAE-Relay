@@ -8,6 +8,7 @@ using namespace visual;
 const wchar_t* WindowController::pageName(int page) {
     switch (page) {
     case PAGE_STATUS: return L"status";
+    case PAGE_MODELS: return L"models";
     case PAGE_SETTINGS: return L"settings";
     case PAGE_CREDENTIALS: return L"credentials";
     default: return L"usage";
@@ -71,7 +72,7 @@ int WindowController::runSnapshot(const std::string& dirUtf8) {
     HGDIOBJ oldBmp = SelectObject(mem, bmp);
     bool savedAll = true;
     int side = s(hwnd, SIDEBAR_W);
-    for (int page : { PAGE_STATUS, PAGE_USAGE, PAGE_SETTINGS, PAGE_CREDENTIALS }) {
+    for (int page : { PAGE_STATUS, PAGE_MODELS, PAGE_USAGE, PAGE_SETTINGS, PAGE_CREDENTIALS }) {
         setPage(page);
         HWND ph = pageHwnd(page);
         if (page == PAGE_USAGE) loadUsagePage();
