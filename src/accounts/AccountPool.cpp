@@ -752,6 +752,22 @@ TodayStats AccountPool::usageStatsToday() {
     return m_usageToday;
 }
 
+void AccountPool::setLatestEffort(const std::string& effort) {
+    std::lock_guard<std::mutex> lk(m_usageMtx);
+    m_hasLatestEffort = true;
+    m_latestEffort = effort;
+}
+
+bool AccountPool::latestEffort(std::string& out) {
+    std::lock_guard<std::mutex> lk(m_usageMtx);
+    if (!m_hasLatestEffort) {
+        out.clear();
+        return false;
+    }
+    out = m_latestEffort;
+    return true;
+}
+
 long long AccountPool::usageCountToday(long long* tokens, double* creditsConsumed) {
     const TodayStats s = usageStatsToday();
     if (tokens) *tokens = s.tokens;

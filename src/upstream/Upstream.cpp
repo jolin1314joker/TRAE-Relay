@@ -64,8 +64,23 @@ std::string clampEffort(const ModelCaps& caps, const std::string& wantRaw) {
             if (normalizeEffortValue(o) == target) return true;
         return false;
     };
-    if (!caps.effortOptions.empty() || !caps.effortOptionsExt.empty())
-        return hasOption(want) ? want : ""; // 不在 options 中 → 绝不透传
+    if (caps.effortOptions.empty() && caps.effortOptionsExt.empty()) return "";
+    // 1. 先精确匹配模型原生档位
+    if (hasOption(want)) return want;
+    // 2. 自动路由到最接近的原生档位（例如 max/xhigh → extra_high）
+    std::vector<const char*> fallbacks;
+    if (want == "max" || want == "xhigh" || want == "extra_high" || want == "very_high") {
+        fallbacks = { "extra_high", "xhigh", "high" };
+    } else if (want == "high") {
+        fallbacks = { "high", "extra_high", "medium" };
+    } else if (want == "medium" || want == "mid" || want == "normal") {
+        fallbacks = { "medium", "high", "light", "low" };
+    } else if (want == "low" || want == "light" || want == "minimal") {
+        fallbacks = { "light", "low", "minimal" };
+    }
+    for (const char* cand : fallbacks) {
+        if (hasOption(cand)) return cand;
+    }
     return "";
 }
 

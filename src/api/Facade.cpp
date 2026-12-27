@@ -40,10 +40,14 @@ bool resolveSettings(Account& acc, const std::string& requested, const std::stri
     if (wantEffort.empty() && (!mc || mc->reasoningEffort.empty())) wantEffort = cfg->defaultReasoningEffort;
     rs.effortWant = wantEffort;
     rs.effort = clampEffort(caps, wantEffort);
-    if (rs.effort.empty() && !wantEffort.empty()) {
+    if (!wantEffort.empty() && !rs.effort.empty() && normalizeEffortValue(wantEffort) != rs.effort) {
+        LOG_I("R5 自动路由：模型 %s 请求档位 %s → 实际档位 %s",
+              caps.configName.c_str(), wantEffort.c_str(), rs.effort.c_str());
+    } else if (rs.effort.empty() && !wantEffort.empty()) {
         LOG_W("R5 未生效：模型 %s 不支持档位 %s（模型表 options 为空或不匹配）",
               caps.configName.c_str(), wantEffort.c_str());
     }
+    AccountPool::instance().setLatestEffort(rs.effort);
 
     // ===== R6 Max =====
     int wantMax = maxOverride >= 0 ? maxOverride : 0;

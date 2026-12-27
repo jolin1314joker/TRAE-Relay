@@ -131,6 +131,8 @@ private:
         long long latestCacheTokens = 0;
         int latestTtftMs = 0;
         int latestSpeedX10 = 0;
+        bool hasLatestEffort = false;
+        std::string latestEffort;
         bool operator==(const CardState&) const = default;
     };
     UsagePagerLayout previousPager_;

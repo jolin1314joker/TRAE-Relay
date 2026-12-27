@@ -677,6 +677,7 @@ void responsesHandle(const HttpRequest& req, HttpResponseWriter& w) {
         sendErr(400, perr);
         return;
     }
+    AccountPool::instance().setLatestEffort(rs.effort);
 
     std::string respId = makeId("resp");
     std::string modelName = rs.displayName.empty() ? rs.configName : rs.displayName;

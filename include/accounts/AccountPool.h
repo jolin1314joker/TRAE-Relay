@@ -138,6 +138,8 @@ public:
     int usageTotalCount();
     // 今日汇总独立于分页缓存，包含当天全部已落账记录。
     TodayStats usageStatsToday();
+    void setLatestEffort(const std::string& effort);
+    bool latestEffort(std::string& out);
     long long usageCountToday(long long* tokens = nullptr, double* creditsConsumed = nullptr);
     // 退出时把未落账的记录写盘（积分未知口径），防丢条目。
     void usageFlushPending();
@@ -164,6 +166,8 @@ private:
     bool m_usageCacheLoaded = false;
     time_t m_usageTodayStart = 0, m_usageTodayEnd = 0;
     TodayStats m_usageToday;
+    bool m_hasLatestEffort = false;
+    std::string m_latestEffort;
     void usageEnsureCacheLocked();               // 调用方须持有 m_usageMtx
     void usageAppend(const UsageRecord& r);      // 写盘 + 插入缓存头
     struct UsagePending {

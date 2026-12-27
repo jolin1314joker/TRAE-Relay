@@ -2,6 +2,8 @@
 #include "app/Config.h"
 #include "common/Stats.h"
 #include "accounts/Saas.h"
+#include "ui/Dpi.h"
+#include <cctype>
 #include <ctime>
 
 namespace ui {
@@ -48,6 +50,48 @@ std::wstring formatDurationMs(int ms) {
     return text;
 }
 
+std::wstring formatCurrentEffort(bool hasEffort, const std::string& raw, COLORREF& color) {
+    if (!hasEffort) {
+        color = C_MUTED;
+        return L"--";
+    }
+    std::string lv = raw;
+    for (char& ch : lv) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (lv.empty()) {
+        color = C_MUTED;
+        return L"默认";
+    }
+    if (lv == "extra_high" || lv == "xhigh" || lv == "very_high" || lv == "max") {
+        color = C_ACCENT;
+        return L"极高";
+    }
+    if (lv == "high") {
+        color = C_TEXT;
+        return L"高";
+    }
+    if (lv == "medium" || lv == "mid" || lv == "normal") {
+        color = C_TEXT;
+        return L"中";
+    }
+    if (lv == "light" || lv == "low" || lv == "minimal") {
+        color = C_TEXT;
+        return L"低";
+    }
+    color = C_TEXT;
+    return toWide(raw);
+}
+
+int measureTextLogicalWidth(HWND hwnd, FontId fontId, const std::wstring& text) {
+    HDC hdc = GetDC(hwnd);
+    if (!hdc) return 80;
+    HGDIOBJ old = SelectObject(hdc, ctrlFont(fontId));
+    SIZE sz{};
+    GetTextExtentPoint32W(hdc, text.c_str(), static_cast<int>(text.size()), &sz);
+    SelectObject(hdc, old);
+    ReleaseDC(hwnd, hdc);
+    return MulDiv(sz.cx, 96, dpi::forWindow(hwnd));
+}
+
 void updateApiKeyControls(HWND page, bool allowAny) {
     for (int id : { IDC_ED_APIKEY, IDC_BTN_COPY, IDC_BTN_RESETKEY }) {
         HWND control = GetDlgItem(page, id);
@@ -80,7 +124,19 @@ void WindowController::paintStatusPage(Canvas& dc, int width, int) {
         const bool enterprise = account->auth.isSaas();
         if (enterprise) nickname += L" · 企业 SaaS";
         if (nickname.empty()) nickname = L"未命名账号";
-        drawText(dc, nickname, { 52, 118, width - 340, enterprise ? 26 : 32 }, FMetricSemibold, C_TEXT,
+        const int nickMaxW = std::max(80, width - 440);
+        drawText(dc, nickname, { 52, 118, nickMaxW, enterprise ? 26 : 32 }, FMetricSemibold, C_TEXT,
+                 DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        // 状态移至当前账号名称右侧
+        const bool queued = account->queued.load() > 0;
+        const bool active = account->active.load() > 0;
+        const wchar_t* stateText = queued ? L"排队中" : active ? L"请求中" : L"正常";
+        COLORREF stateColor = queued ? C_QUEUED : active ? C_REQUEST : C_SUCCESS;
+        const int nickW = std::min(nickMaxW, measureTextLogicalWidth(pageStatus_, FMetricSemibold, nickname));
+        const int stateX = 52 + nickW + 16;
+        const int stateMidY = enterprise ? 131 : 134;
+        dc.ellipse({ stateX, stateMidY - 4, 8, 8 }, stateColor);
+        drawText(dc, stateText, { stateX + 14, 118, 96, enterprise ? 26 : 32 }, FBody, stateColor,
                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         // 沿用四列间距，企业账号仅显示状态和今日 Token。
         const int columnWidth = (width - 104) / 4;
@@ -117,20 +173,19 @@ void WindowController::paintStatusPage(Canvas& dc, int width, int) {
                  { tokensX, 180, valueWidth, 32 }, FMetricSemibold, C_TEXT,
                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
 
-        // 第二排（全部实时指标）：状态 / 实时缓存命中率 / 实时首字 / 实时速度
+        // 第二排（全部实时指标）：当前思考强度 / 实时缓存命中率 / 实时首字 / 实时速度
         drawDivider(dc, 52, 220, width - 52);
         const int r2LabelY = 232;
         const int r2ValueY = 250;
         const int x1 = 52 + columnWidth;
         const int x2 = 52 + columnWidth * 2;
         const int x3 = 52 + columnWidth * 3;
-        paintGroupLabel(dc, 52, r2LabelY, L"状态");
-        const bool queued = account->queued.load() > 0;
-        const bool active = account->active.load() > 0;
-        const wchar_t* stateText = queued ? L"排队中" : active ? L"请求中" : L"正常";
-        COLORREF stateColor = queued ? C_QUEUED : active ? C_REQUEST : C_SUCCESS;
-        dc.ellipse({54, 262, 8, 8}, stateColor);
-        drawText(dc, stateText, { 70, r2ValueY, valueWidth - 18, 32 }, FBody, C_TEXT,
+        paintGroupLabel(dc, 52, r2LabelY, L"当前思考强度");
+        std::string curEffortRaw;
+        const bool hasEffort = pool.latestEffort(curEffortRaw);
+        COLORREF effortColor = C_MUTED;
+        const std::wstring effortText = formatCurrentEffort(hasEffort, curEffortRaw, effortColor);
+        drawText(dc, effortText, { 52, r2ValueY, valueWidth, 32 }, FMetricSemibold, effortColor,
                  DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         paintGroupLabel(dc, x1, r2LabelY, L"实时缓存命中率");
         wchar_t hitBuf[32]{};
@@ -312,6 +367,7 @@ void WindowController::refreshStatusPage(HWND) {
     current.latestCacheTokens = todayMetrics.latestCacheTokens;
     current.latestTtftMs = todayMetrics.latestTtftMs;
     current.latestSpeedX10 = static_cast<int>(todayMetrics.latestTokPerSec * 10.0 + 0.5);
+    current.hasLatestEffort = AccountPool::instance().latestEffort(current.latestEffort);
     if (hasAccount) {
         auto account = accounts.front();
         current.nickname = toWide(credentials::displayName(*account));
