@@ -135,6 +135,8 @@ struct ModelCaps {
     std::string maxModelName;                   // get_detail_param 中 __max 档案的 model_name（Max 模式使用）
     bool catalogAvailable = true;               // 目录显式可用性标记（false = 受限/下线）
     bool memberOnly = false;                    // 目录显式标记仅付费会员可用
+    bool accessRestricted = false;              // display_contact_config.access.enable（存在身份访问门控）
+    std::vector<int> allowedIdentities;         // display_contact_config.access.data.identity_list（0=Free,1=Pro,2=Pro+,3=Ultra,4=Trial,5=Lite,100=Express）
     std::string unavailableReason;              // 目录给出的不可用原因（如有）
     // 计费倍率（来自 display_contact_config，0 = 上游未给）：
     double rateBase = 0;                        // consumption_rate.data.rate 基础倍率

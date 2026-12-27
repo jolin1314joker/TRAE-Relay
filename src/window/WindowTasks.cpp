@@ -66,7 +66,8 @@ void WindowController::tickSecond(HWND hwnd) {
         loadUsagePage(false);
     if(visible && activePage_ == PAGE_CREDENTIALS) refreshCredentialsPage();
     if(visible && activePage_ == PAGE_MODELS && pageModels_) {
-        if (catalogVer != modelCatalogVerOnModels_ || (tick % 15 == 0)) {
+        int curPayId = AccountPool::instance().payIdentityForDisplay();
+        if (catalogVer != modelCatalogVerOnModels_ || curPayId != modelPayIdentityOnModels_ || (tick % 15 == 0)) {
             refreshModelsPage();
         }
     }

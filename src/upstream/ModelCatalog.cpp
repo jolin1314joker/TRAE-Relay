@@ -160,6 +160,29 @@ static void capsFromModelJson(const Json& m, ModelCaps& c) {
                 std::string rs = jstr(dccObj, { "disable_reason", "unavailable_reason", "lock_reason" }, "");
                 if (!rs.empty()) c.unavailableReason = rs;
             }
+            const Json* accObj = dccObj.find("access");
+            if (accObj && accObj->isObject()) {
+                const Json* en = accObj->find("enable");
+                if (en && en->isBool() && en->asBool()) c.accessRestricted = true;
+                const Json* accData = accObj->find("data");
+                if (accData && accData->isObject()) {
+                    const Json* il = accData->find("identity_list");
+                    if (il && il->isArray()) {
+                        for (size_t i = 0; i < il->size(); ++i) {
+                            if (!il->at(i).isNumber()) continue;
+                            int idVal = (int)il->at(i).asDouble(-1);
+                            if (idVal >= 0 &&
+                                std::find(c.allowedIdentities.begin(), c.allowedIdentities.end(), idVal) == c.allowedIdentities.end()) {
+                                c.allowedIdentities.push_back(idVal);
+                            }
+                        }
+                    }
+                }
+                if (!c.allowedIdentities.empty() &&
+                    std::find(c.allowedIdentities.begin(), c.allowedIdentities.end(), 0) == c.allowedIdentities.end()) {
+                    c.memberOnly = true;
+                }
+            }
             auto num = [](const Json* v) -> double {
                 return v && v->isNumber() && v->asDouble() > 0 ? v->asDouble() : 0;
             };
@@ -367,6 +390,11 @@ static void mergeCaps(ModelCaps& dst, const ModelCaps& src) {
     dst.ideChatCapable = dst.ideChatCapable || src.ideChatCapable;
     dst.catalogAvailable = dst.catalogAvailable || src.catalogAvailable;
     dst.memberOnly = dst.memberOnly && src.memberOnly;
+    dst.accessRestricted = dst.accessRestricted || src.accessRestricted;
+    for (int idVal : src.allowedIdentities) {
+        if (std::find(dst.allowedIdentities.begin(), dst.allowedIdentities.end(), idVal) == dst.allowedIdentities.end())
+            dst.allowedIdentities.push_back(idVal);
+    }
     if (dst.unavailableReason.empty() && !src.unavailableReason.empty())
         dst.unavailableReason = src.unavailableReason;
     if (dst.ideFunction.empty() && !src.ideFunction.empty()) dst.ideFunction = src.ideFunction;

@@ -428,11 +428,6 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             credentialImportError_ = false;
         }
         return 0;
-    case WM_APP_MODEL_PROBE_DONE:
-        if (uiCreated_) {
-            refreshModelsPage();
-        }
-        return 0;
     case WM_APP_TRAY: {
         WORD event = LOWORD(lp);
         if (event == WM_CONTEXTMENU) showTrayMenu(hwnd);

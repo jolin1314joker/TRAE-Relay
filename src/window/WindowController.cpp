@@ -12,8 +12,6 @@ WindowController::WindowController()
 
 WindowController::~WindowController() {
     credentials::stopLogin();
-    modelProbeCancel_.store(true);
-    if(modelProbeWorker_.joinable()) modelProbeWorker_.join();
     if(credentialWorker_.joinable())credentialWorker_.join();
     startupWorker_.request_stop();
     creditsWorker_.request_stop();
