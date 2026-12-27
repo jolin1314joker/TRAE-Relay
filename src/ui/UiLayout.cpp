@@ -6,27 +6,34 @@ R editCtrl(R box) { return { box.x + FieldMetrics::editInsetX, box.y + FieldMetr
     box.w - 2 * FieldMetrics::editInsetX, FieldMetrics::editHeight }; }
 R comboCtrl(R box, int dropH) { return { box.x, box.y, box.w, dropH }; }
 int usageVisibleRows(int height) {
-    return std::max(1, (height - 104 - kUsageTop) / kUsageRowH);
+    return std::max(1, (height - 36 - kUsageTop) / kUsageRowH);
 }
-UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll) {
-    UsageScrollbar bar;
-    const int visible = usageVisibleRows(height);
+ListScrollbar listScrollbar(int width, int top, int bottom, int visible, int rowCount, int scroll) {
+    ListScrollbar bar;
     bar.maxScroll = std::max(0, rowCount - visible);
     if (!bar.maxScroll) return bar;
     // 放在表格右侧留白，不挤压现有列宽；轨道只覆盖数据区。
-    bar.track = {width - 20, kUsageTop, 6, std::max(0, height - 104 - kUsageTop)};
+    bar.track = {width - 20, top, 6, std::max(0, bottom - top)};
     const int thumbHeight = std::min(bar.track.h, std::max(28, MulDiv(bar.track.h, visible, rowCount)));
     const int offset = MulDiv(bar.track.h - thumbHeight, std::clamp(scroll, 0, bar.maxScroll), bar.maxScroll);
     bar.thumb = {bar.track.x, bar.track.y + offset, bar.track.w, thumbHeight};
     return bar;
 }
+ListScrollbar usageScrollbar(int width, int height, int rowCount, int scroll) {
+    return listScrollbar(width, kUsageTop, height - 36, usageVisibleRows(height), rowCount, scroll);
+}
 int credVisibleRows(int height) {
-    return std::clamp((height - 100 - kCredListTop) / kCredRowH, 1, CRED_PAGE_SIZE);
+    return std::clamp((height - 36 - kCredListTop) / kCredRowH, 1, CRED_PAGE_SIZE);
+}
+ListScrollbar credScrollbar(int width, int height, int rowCount, int scroll) {
+    return listScrollbar(width, kCredListTop, height - 36, credVisibleRows(height), rowCount, scroll);
 }
 int modelVisibleRows(int height) {
-    return std::clamp((height - 100 - kModelListTop) / kModelRowH, 1, MOD_PAGE_SIZE);
+    return std::clamp((height - 36 - kModelListTop) / kModelRowH, 1, MOD_PAGE_SIZE);
 }
-int pagerY(int height) { return height - 86; }
+ListScrollbar modelScrollbar(int width, int height, int rowCount, int scroll) {
+    return listScrollbar(width, kModelListTop, height - 36, modelVisibleRows(height), rowCount, scroll);
+}
 
 UsageCols usageColumns(int width) {
     static const double frac[6] = { 0.14, 0.21, 0.21, 0.14, 0.17, 0.13 };

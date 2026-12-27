@@ -1,6 +1,7 @@
 #include "ui/UiUsageTable.h"
 #include "ui/UiDrawing.h"
 #include "ui/UiLayout.h"
+#include <cctype>
 #include <cmath>
 #include <ctime>
 
@@ -71,6 +72,18 @@ static std::wstring usageSpeed(long long out, int ms, int ttftMs) {
     wchar_t buf[32]{};
     swprintf(buf, 32, L"%.1f t/s", tps);
     return buf;
+}
+
+static std::wstring usageEffortLabel(const std::string& raw) {
+    if (raw.empty()) return L"";
+    std::string lv = raw;
+    for (char& ch : lv) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (lv == "extra_high" || lv == "xhigh" || lv == "very_high" || lv == "max") return L"极高";
+    if (lv == "high") return L"高";
+    if (lv == "medium" || lv == "mid" || lv == "normal") return L"中";
+    if (lv == "light" || lv == "low" || lv == "minimal") return L"低";
+    if (lv == "off" || lv == "none") return L"关闭";
+    return toWide(raw);
 }
 
 // TOKEN icons share Canvas geometry and rounded stroke rendering.
@@ -182,13 +195,18 @@ static void paintUsageRows(Canvas& dc, int width, int height, const UsageTableVi
         std::wstring spdLine = usageSpeed(r.out, r.ms, r.ttftMs) + L" · " + usageDuration(r.ms);
         drawCellLine(spdLine, 4, line2, FSmall, C_MUTED);
 
-        // Col 5: 积分消耗
+        // Col 5: 积分消耗 + 思考强度
         wchar_t credits[48]{};
         if (r.creditsKnown) swprintf(credits, 48, L"%.2f", r.creditsDelta);
         else swprintf(credits, 48, r.enterprise ? L"—" : L"--");
-        if (r.merged) {
+        std::wstring effortLabel = usageEffortLabel(r.reasoningEffort);
+        std::wstring subLine;
+        if (r.merged && !effortLabel.empty()) subLine = effortLabel + L" · 合计";
+        else if (r.merged) subLine = L"(并发合计)";
+        else if (!effortLabel.empty()) subLine = L"思考 " + effortLabel;
+        if (!subLine.empty()) {
             drawCellLine(credits, 5, line1, FUsage, r.creditsKnown ? C_ACCENT : C_MUTED);
-            drawCellLine(L"(并发合计)", 5, line2, FSmall, C_MUTED);
+            drawCellLine(subLine, 5, line2, FSmall, C_MUTED);
         } else {
             dc.text(credits, {cols.x[5] + 4, y, std::max(0, cols.w[5] - 8), kUsageRowH},
                     FUsage, r.creditsKnown ? C_ACCENT : C_MUTED, {TextAlign::Center});
@@ -198,9 +216,9 @@ static void paintUsageRows(Canvas& dc, int width, int height, const UsageTableVi
 
 void paintUsageTable(Canvas& dc, int width, int height, const UsageTableView& view) {
     paintPageHeader(dc, width, L"使用记录");
-    paintPanel(dc, 32, 72, width - 64, height - 172);
+    paintPanel(dc, 32, 72, width - 64, height - 104);
     if (view.empty) {
-        drawText(dc, L"暂无使用记录", { 32, 72, width - 64, height - 172 }, FBody,
+        drawText(dc, L"暂无使用记录", { 32, 72, width - 64, height - 104 }, FBody,
                  C_MUTED, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         return;
     }
@@ -222,11 +240,6 @@ void paintUsageTable(Canvas& dc, int width, int height, const UsageTableView& vi
         }
         if (i > 0) drawDivider(dc, 48, y - 2, width - 48);
     }
-    wchar_t info[64]{};
-    swprintf(info, 64, L"第 %d / %d 页 · 每页 %d 条 · 最近 %d 条",
-        view.pageIndex + 1, view.totalPages, kUsagePageSize, AccountPool::kUsageHistoryLimit);
-    drawText(dc, info, { view.pagerX - 16 - 360, pagerY(height), 360, 34 }, FBody, C_MUTED,
-             DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
     paintUsageRows(dc, width, height, view);
     const auto bar = usageScrollbar(width, height, static_cast<int>(view.rows.size()), view.scroll);
     if (bar.maxScroll > 0 && bar.track.h > 0) {

@@ -67,6 +67,7 @@ struct UsageRecord {
     int ms = 0;                              // 上游耗时
     int ttftMs = 0;                          // 首字耗时（毫秒，0 = 未记录）
     bool ok = true;
+    std::string reasoningEffort;             // 实际生效的思考强度档位（如 extra_high / high / medium / low）
 };
 
 struct TodayStats {
@@ -129,7 +130,7 @@ public:
     void usageRecordPending(std::shared_ptr<Account> acc, const ModelCaps& model,
                             const std::string& endpoint,
                             long long inTok, long long outTok, long long cacheTok, int ms,
-                            int ttftMs = 0);
+                            int ttftMs = 0, const std::string& reasoningEffort = "");
     static constexpr int kUsageHistoryLimit = 100;
     // 分页读取最近 100 条已落账记录：page 0 = 最新 limit 条。
     // hasMore 仅表示这 100 条内还有更早记录；UI 翻页/实时刷新同源。

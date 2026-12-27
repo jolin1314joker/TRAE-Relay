@@ -21,10 +21,6 @@ inline constexpr int IDC_ED_BASEURL = 1108;
 inline constexpr int IDC_BTN_COPYURL = 1109;
 inline constexpr int IDC_CHK_ANYKEY = 1110;
 inline constexpr int IDC_ST_KEYHINT = 1111;
-// Usage pagination
-inline constexpr int IDC_BTN_PAGE_PREV = 1401;
-inline constexpr int IDC_BTN_PAGE_NEXT = 1402;
-inline constexpr int IDC_PAGER_SLOT0 = 1410; // 页码槽 ×7（1410..1416）
 // Model settings in overview
 inline constexpr int IDC_CB_MODEL = 1200;
 inline constexpr int IDC_BTN_EFF0 = 1201;
@@ -44,17 +40,14 @@ inline constexpr int IDC_CHK_LOGGING = 1308;
 inline constexpr int IDC_ED_MINUTE = 1311;
 inline constexpr int IDC_CRED_DEFAULT = 1500, IDC_CRED_WEB = 1501;
 inline constexpr int IDC_CRED_LOAD = 1502, IDC_CRED_LOGIN = 1503, IDC_CRED_REFRESH = 1504;
-inline constexpr int IDC_CRED_PREV = 1505, IDC_CRED_NEXT = 1506, IDC_CRED_IMPORT = 1507;
+inline constexpr int IDC_CRED_IMPORT = 1507;
 inline constexpr int IDC_CRED_CHECKIN_ALL = 1508;
-inline constexpr int IDC_CRED_SLOT0 = 1510;
 inline constexpr int IDC_CRED_NAME = 3000, IDC_CRED_ENABLE = 3100, IDC_CRED_DELETE = 3200;
-inline constexpr int CRED_PAGE_SIZE = 12;
+inline constexpr int CRED_PAGE_SIZE = 24;
 inline constexpr int IDC_CRED_AUTOCHECKIN = 3300;
 inline constexpr int IDC_CRED_MULTI = 3400, IDC_CRED_INJECT = 3500;
 inline constexpr int IDC_MOD_REFRESH = 1600;
-inline constexpr int IDC_MOD_PREV = 1602, IDC_MOD_NEXT = 1603;
-inline constexpr int IDC_MOD_SLOT0 = 1610;
-inline constexpr int MOD_PAGE_SIZE = 12;
+inline constexpr int MOD_PAGE_SIZE = 24;
 inline constexpr int IDC_MOD_TOGGLE = 3600;
 enum PageIndex { PAGE_STATUS = 0, PAGE_MODELS, PAGE_USAGE, PAGE_SETTINGS, PAGE_CREDENTIALS };
 
@@ -72,8 +65,6 @@ enum class Ck {
     EffortBtn,      // Apple Segmented Control 分段项（互斥选中）
     NavTab,         // 左侧 Sidebar 导航胶囊
     ThemeBtn,       // 左侧 Sidebar 底部外观切换按钮
-    PagerSlot,      // 使用记录分页条页码槽（当前页强调底色）
-    PagerBtn,       // 分页条 ‹ › 箭头
     Static,         // 卡内说明文字（muted + 面板底）
     StaticAccent,   // 强调说明文字（accent + 画布）
 };

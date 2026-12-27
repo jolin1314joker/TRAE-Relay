@@ -75,9 +75,6 @@ void WindowController::createCredentialsControls(){
     makeControl(pageCredentials_,L"网页登录",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_LOGIN);
     makeControl(pageCredentials_,L"刷新积分",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_REFRESH);
     makeControl(pageCredentials_,L"立即签到",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_CHECKIN_ALL);
-    makeControl(pageCredentials_,L"上一页",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_PREV);
-    makeControl(pageCredentials_,L"下一页",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_NEXT);
-    for(int i=0;i<7;++i)makeControl(pageCredentials_,L"",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_SLOT0+i);
     for(int i=0;i<CRED_PAGE_SIZE;++i){
         auto name=makeControl(pageCredentials_,L"",WS_VISIBLE|ES_AUTOHSCROLL|ES_CENTER,IDC_CRED_NAME+i);SendMessageW(name,EM_SETLIMITTEXT,60,0);
         makeControl(pageCredentials_,L"启用",WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY,IDC_CRED_ENABLE+i);
@@ -96,8 +93,9 @@ void WindowController::layoutCredentialsPage(){
     place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_REFRESH),{330,174,112,36});
     place(pageCredentials_,GetDlgItem(pageCredentials_,IDC_CRED_CHECKIN_ALL),{454,174,112,36});
     const int pageSize = credVisibleRows(h);
-    const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
-    credentialPage_ = std::clamp(credentialPage_, 0, pages - 1);
+    const int maxScroll = std::max(0, (int)credentialRows_.size() - pageSize);
+    credentialScroll_ = std::clamp(credentialScroll_, 0, maxScroll);
+    if (credentialDragging_ && maxScroll == 0) SendMessageW(pageCredentials_, WM_CANCELMODE, 0, 0);
     const bool isWeb = credentials::source() == "web";
     const CredentialTableLayout table(w);
     for(int i=0;i<CRED_PAGE_SIZE;++i){
@@ -106,7 +104,7 @@ void WindowController::layoutCredentialsPage(){
         HDC dc=GetDC(name);auto old=SelectObject(dc,reinterpret_cast<HFONT>(SendMessageW(name,WM_GETFONT,0,0)));
         TEXTMETRICW metrics{};GetTextMetricsW(dc,&metrics);SelectObject(dc,old);ReleaseDC(name,dc);
         const int nameHeight=MulDiv(metrics.tmHeight,96,dpi::forWindow(name));
-        int rowIndex=credentialPage_*pageSize+i;
+        int rowIndex=credentialScroll_+i;
         bool exists=isWeb&&i<pageSize&&rowIndex<(int)credentialRows_.size();
         bool enterprise=exists&&credentialRows_[rowIndex].enterprise;
         place(pageCredentials_,name,{table.edge[0]+10,y+(enterprise?7:(CredentialTableLayout::contentHeight-nameHeight)/2),table.edge[1]-table.edge[0]-20,nameHeight});
@@ -119,13 +117,26 @@ void WindowController::layoutCredentialsPage(){
         for(int base:{IDC_CRED_NAME,IDC_CRED_ENABLE,IDC_CRED_MULTI,IDC_CRED_INJECT,IDC_CRED_DELETE})
             ShowWindow(GetDlgItem(pageCredentials_,base+i),exists?SW_SHOW:SW_HIDE);
     }
-    UsagePagerLayout pager{pageCredentials_,credentialPage_,pages,w,h,dpi::forWindow(pageCredentials_),!isWeb||credentialRows_.empty(),credentialPage_+1<pages};
-    credentialPagerX_=layoutPager(pager,IDC_CRED_PREV,IDC_CRED_NEXT,IDC_CRED_SLOT0,credentialSlotPage_);
+}
+void WindowController::scrollCredentialsTo(int position){
+    if(!pageCredentials_)return;
+    const int pageSize = credVisibleRows(logicalHeight(pageCredentials_));
+    const int maxScroll = std::max(0, (int)credentialRows_.size() - pageSize);
+    const int next = std::clamp(position, 0, maxScroll);
+    if(next == credentialScroll_)return;
+    HWND focused = GetFocus();
+    if(focused && GetParent(focused) == pageCredentials_){
+        const int fid = GetDlgCtrlID(focused);
+        if(fid >= IDC_CRED_NAME && fid < IDC_CRED_NAME + CRED_PAGE_SIZE) SetFocus(pageCredentials_);
+    }
+    credentialScroll_ = next;
+    refreshCredentialsPage();
 }
 void WindowController::refreshCredentialsPage(){
     if(!pageCredentials_)return;auto list=credentials::rows();bool editing=false;for(int i=0;i<CRED_PAGE_SIZE;++i)if(GetFocus()==GetDlgItem(pageCredentials_,IDC_CRED_NAME+i))editing=true;
     const int pageSize = credVisibleRows(logicalHeight(pageCredentials_));
-    if(!editing)credentialRows_=list;credentialPage_=std::clamp(credentialPage_,0,std::max(0,((int)credentialRows_.size()-1)/pageSize));
+    if(!editing)credentialRows_=list;
+    credentialScroll_=std::clamp(credentialScroll_,0,std::max(0,(int)credentialRows_.size()-pageSize));
     std::string src=credentials::source();
     bool isDefault=(src=="default"), isWeb=(src=="web"), working=credentialWorking_||credentials::busy();
     setChecked(IDC_CRED_DEFAULT,isDefault);setChecked(IDC_CRED_WEB,isWeb);
@@ -138,7 +149,7 @@ void WindowController::refreshCredentialsPage(){
     setControlText(GetDlgItem(pageCredentials_,IDC_CRED_LOGIN),credentials::busy()?L"等待登录…":L"网页登录");
     setControlText(GetDlgItem(pageCredentials_,IDC_CRED_REFRESH),credentialWorking_?L"处理中…":L"刷新积分");
     setControlText(GetDlgItem(pageCredentials_,IDC_CRED_CHECKIN_ALL),credentialWorking_?L"签到中…":L"立即签到");
-    for(int i=0;i<CRED_PAGE_SIZE;++i){int idx=credentialPage_*pageSize+i;bool exists=isWeb&&i<pageSize&&idx<(int)credentialRows_.size();
+    for(int i=0;i<CRED_PAGE_SIZE;++i){int idx=credentialScroll_+i;bool exists=isWeb&&i<pageSize&&idx<(int)credentialRows_.size();
         for(int base:{IDC_CRED_NAME,IDC_CRED_ENABLE,IDC_CRED_MULTI,IDC_CRED_INJECT,IDC_CRED_DELETE})ShowWindow(GetDlgItem(pageCredentials_,base+i),exists?SW_SHOW:SW_HIDE);
         if(!exists)continue;auto&r=credentialRows_[idx];auto name=GetDlgItem(pageCredentials_,IDC_CRED_NAME+i);if(GetFocus()!=name)setControlText(name,toWide(r.name).c_str());
         enableControl(name,!working);enableControl(GetDlgItem(pageCredentials_,IDC_CRED_ENABLE+i),!r.enabled&&!working);
@@ -167,7 +178,7 @@ void WindowController::paintCredentialsPage(Canvas& dc,int w,int h){
         dc.text(tip,{380,94,std::max(160,w-432),56},FSmall,C_MUTED,{TextAlign::Left,TextVertical::Center,true});
         return;
     }
-    const int listH = std::max(280, h - 240 - 100);
+    const int listH = std::max(280, h - 240 - 32);
     paintPanel(dc,32,240,w-64,listH);
     const CredentialTableLayout table(w);
     const wchar_t* headings[]={L"账号名称（可编辑）",L"获取时间",L"积分",L"状态",L"今日签到",L"操作"};
@@ -175,7 +186,7 @@ void WindowController::paintCredentialsPage(Canvas& dc,int w,int h){
     drawDivider(dc,48,284,w-48);
     const int pageSize = credVisibleRows(h);
     const long long todayDay = credentials::checkinDay();
-    for(int i=0;i<pageSize;++i){int idx=credentialPage_*pageSize+i;if(idx>=(int)credentialRows_.size())break;auto&r=credentialRows_[idx];int y=CredentialTableLayout::top+i*CredentialTableLayout::rowHeight;
+    for(int i=0;i<pageSize;++i){int idx=credentialScroll_+i;if(idx>=(int)credentialRows_.size())break;auto&r=credentialRows_[idx];int y=CredentialTableLayout::top+i*CredentialTableLayout::rowHeight;
         if(i%2)dc.fill({48,y,w-96,CredentialTableLayout::contentHeight},C_ROW_STRIPE);
         if(i>0)drawDivider(dc,48,y-1,w-48);
         if(r.enterprise)dc.text(L"企业 · "+toWide(r.tenantName),table.cell(0,y+29,20),FSmall,C_MUTED,{TextAlign::Center});
@@ -202,19 +213,19 @@ void WindowController::paintCredentialsPage(Canvas& dc,int w,int h){
         dc.text(chkText, table.cell(4,y,CredentialTableLayout::contentHeight), FBody, chkColor, {TextAlign::Center});
     }
     if(credentialRows_.empty()){dc.text(L"暂无凭据，请点击「导入 TXT 账号」或「网页登录」添加。",{48,308,w-96,44},FBody,C_MUTED,{TextAlign::Center});return;}
-    const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
-    wchar_t pageInfo[96]{};
-    swprintf(pageInfo, 96, L"第 %d / %d 页 · 共 %d 个账号", credentialPage_ + 1, pages, (int)credentialRows_.size());
-    dc.text(pageInfo, {credentialPagerX_ - 240, pagerY(h), 224, 34}, FBody, C_MUTED, {TextAlign::Right});
+    const auto bar = credScrollbar(w, h, static_cast<int>(credentialRows_.size()), credentialScroll_);
+    if (bar.maxScroll > 0 && bar.track.h > 0) {
+        dc.roundRect(bar.track, 4, C_BORDER);
+        dc.roundRect(bar.thumb, 4, credentialDragging_ ? C_ACCENT : C_BAR_MUTED);
+    }
 }
 bool WindowController::credentialCommand(int id,int code,HWND control){
-    const int pageSize = credVisibleRows(logicalHeight(pageCredentials_));
-    if(id>=IDC_CRED_NAME&&id<IDC_CRED_NAME+CRED_PAGE_SIZE){if(code==EN_KILLFOCUS){int idx=credentialPage_*pageSize+id-IDC_CRED_NAME;if(idx<(int)credentialRows_.size()){wchar_t name[128]{};GetWindowTextW(control,name,128);std::string error;if(!credentials::rename(credentialRows_[idx].id,utf8(name),error))credentialMessage_=error;refreshCredentialsPage();}}return true;}
+    if(id>=IDC_CRED_NAME&&id<IDC_CRED_NAME+CRED_PAGE_SIZE){if(code==EN_KILLFOCUS){int idx=credentialScroll_+id-IDC_CRED_NAME;if(idx<(int)credentialRows_.size()){wchar_t name[128]{};GetWindowTextW(control,name,128);std::string error;if(!credentials::rename(credentialRows_[idx].id,utf8(name),error))credentialMessage_=error;refreshCredentialsPage();}}return true;}
     if(code!=BN_CLICKED)return false;std::string error;bool handled=true;credentialMessage_.clear();
     if(id==IDC_CRED_DEFAULT||id==IDC_CRED_WEB){
         std::string target = id==IDC_CRED_DEFAULT ? "default" : "web";
         std::string next = (credentials::source() == target) ? "" : target;
-        bool selected=credentials::setSource(next,error);credentialPage_=0;
+        bool selected=credentials::setSource(next,error);credentialScroll_=0;
         if(selected&&next=="default"){
             if(credentials::discover(error)){auto defaults=credentials::rows();auto enabled=std::find_if(defaults.begin(),defaults.end(),[](const auto& row){return row.enabled;});
                 if(enabled==defaults.end()&&!defaults.empty())credentials::enable(defaults.front().id,error);
@@ -249,12 +260,9 @@ bool WindowController::credentialCommand(int id,int code,HWND control){
                 PostMessageW(hwnd_,WM_APP_CRED_IMPORT_DONE,1,0);
             });
     }
-    else if(id==IDC_CRED_PREV){credentialPage_=std::max(0,credentialPage_-1);}
-    else if(id==IDC_CRED_NEXT){++credentialPage_;}
-    else if(id>=IDC_CRED_SLOT0&&id<IDC_CRED_SLOT0+7){int page=credentialSlotPage_[id-IDC_CRED_SLOT0];if(page>0)credentialPage_=page-1;}
-    else if(id>=IDC_CRED_ENABLE&&id<IDC_CRED_ENABLE+CRED_PAGE_SIZE){int idx=credentialPage_*pageSize+id-IDC_CRED_ENABLE;if(idx<(int)credentialRows_.size()&&!credentialRows_[idx].enabled){if(credentials::enable(credentialRows_[idx].id,error)){auto current=AccountPool::instance().accounts();if(!current.empty())AccountPool::instance().refreshCreditsAsync(current.front());}}}
+    else if(id>=IDC_CRED_ENABLE&&id<IDC_CRED_ENABLE+CRED_PAGE_SIZE){int idx=credentialScroll_+id-IDC_CRED_ENABLE;if(idx<(int)credentialRows_.size()&&!credentialRows_[idx].enabled){if(credentials::enable(credentialRows_[idx].id,error)){auto current=AccountPool::instance().accounts();if(!current.empty())AccountPool::instance().refreshCreditsAsync(current.front());}}}
     else if(id>=IDC_CRED_MULTI&&id<IDC_CRED_MULTI+CRED_PAGE_SIZE){
-        int idx=credentialPage_*pageSize+id-IDC_CRED_MULTI;
+        int idx=credentialScroll_+id-IDC_CRED_MULTI;
         if(idx<(int)credentialRows_.size()){
             std::string cid=credentialRows_[idx].id;
             std::string cname=credentialRows_[idx].name;
@@ -262,7 +270,7 @@ bool WindowController::credentialCommand(int id,int code,HWND control){
         }
     }
     else if(id>=IDC_CRED_INJECT&&id<IDC_CRED_INJECT+CRED_PAGE_SIZE){
-        int idx=credentialPage_*pageSize+id-IDC_CRED_INJECT;
+        int idx=credentialScroll_+id-IDC_CRED_INJECT;
         if(idx<(int)credentialRows_.size()){
             bool killRunning=false;
             if(credentials::isTraeClientRunning()){
@@ -275,7 +283,7 @@ bool WindowController::credentialCommand(int id,int code,HWND control){
         }
     }
     else if(id>=IDC_CRED_DELETE&&id<IDC_CRED_DELETE+CRED_PAGE_SIZE){
-        int idx=credentialPage_*pageSize+id-IDC_CRED_DELETE;
+        int idx=credentialScroll_+id-IDC_CRED_DELETE;
         if(idx<(int)credentialRows_.size()){
             std::wstring prompt=L"确定要删除账号“"+toWide(credentialRows_[idx].name)+L"”的凭据吗？\n删除后需重新导入或登录。";
             if(MessageBoxW(hwnd_,prompt.c_str(),L"删除凭据",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES)

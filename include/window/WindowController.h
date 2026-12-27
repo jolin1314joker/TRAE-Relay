@@ -40,7 +40,9 @@ private:
     HWND pageUsage_ = nullptr;
     HWND pageCredentials_ = nullptr, navCredentials_ = nullptr;
     HWND pageModels_ = nullptr, navModels_ = nullptr;
-    int modelPage_ = 0, modelPagerX_ = 0, modelSlotPage_[7] = {};
+    int modelScroll_ = 0;
+    bool modelDragging_ = false;
+    int modelDragOffset_ = 0;
     std::string modelPageMessage_;
     int modelCatalogVerOnModels_ = -1;
     int modelPayIdentityOnModels_ = -2;
@@ -49,9 +51,11 @@ private:
     void layoutModelsPage();
     void paintModelsPage(visual::Canvas& dc, int width, int height);
     void refreshModelsPage();
+    void scrollModelsTo(int position);
     bool modelsCommand(int id, int code, HWND control);
-    int credentialPage_ = 0;
-    int credentialPagerX_ = 0, credentialSlotPage_[7] = {};
+    int credentialScroll_ = 0;
+    bool credentialDragging_ = false;
+    int credentialDragOffset_ = 0;
     std::vector<CredentialRow> credentialRows_;
     std::string credentialMessage_;
     bool credentialImportError_ = false;
@@ -63,6 +67,7 @@ private:
     void layoutCredentialsPage();
     void paintCredentialsPage(visual::Canvas& dc,int width,int height);
     void refreshCredentialsPage();
+    void scrollCredentialsTo(int position);
     bool credentialCommand(int id,int code,HWND control);
     HWND navStatus_ = nullptr;
     HWND navSettings_ = nullptr;
@@ -70,16 +75,11 @@ private:
     HWND btnTheme_ = nullptr;
     HWND endpointTooltips_ = nullptr;
     int activePage_ = visual::PAGE_STATUS;
-    // 使用记录分页状态（每页 20 条，最多保留最近 100 条）
-    int usagePageIdx_ = 0;
-    bool usageHasMore_ = false;
-    int usageScroll_ = 0; // 滚轮与右侧滑块共用页内位置，0 = 最新一条在顶
+    // 使用记录纯滚动状态（最多保留最近 100 条）
+    int usageScroll_ = 0; // 滚轮与右侧滑块共用位置，0 = 最新一条在顶
     bool usageDragging_ = false;
     int usageDragOffset_ = 0;
     bool usageEmpty_ = false;
-    int usageTotalPages_ = 1;
-    int pagerSlotPage_[7] = { 0 }; // 各页码槽对应页（0=空槽）；1-based
-    int pagerX_ = 0;               // 分页条左缘（逻辑坐标），信息文字贴其左侧
     std::vector<UsageRecord> usageRows_; // 当前行数据（自绘列对齐用）
     // 思考强度三档状态（不再用控件 ID 充当状态值）
     enum Effort { EffortLow, EffortHigh, EffortXHigh };
@@ -106,13 +106,6 @@ private:
     long long checkinDay_ = -1;
     int checkinResult_ = 2; // 2=未查询，1=已签到，0=领取成功，-1=失败
     
-    struct UsagePagerLayout {
-        HWND window = nullptr;
-        int page = -1, pages = -1, width = -1, height = -1;
-        UINT dpiValue = 0;
-        bool empty = false, hasMore = false;
-        bool operator==(const UsagePagerLayout&) const = default;
-    };
     struct CardState {
         std::wstring nickname, credits;
         int state = -1;
@@ -127,7 +120,6 @@ private:
         std::string latestEffort;
         bool operator==(const CardState&) const = default;
     };
-    UsagePagerLayout previousPager_;
     CardState previousCard_;
     HWND previousCardWindow_ = nullptr;
     std::jthread startupWorker_, creditsWorker_, checkinWorker_;
@@ -174,9 +166,6 @@ private:
     void layoutSettingsPage();
     void createSettingsControls();
     void applySettingsInstant(HWND hwnd);
-    void usagePagerItems(int cur, int total, int* slots);
-    void layoutUsagePager(const UsagePagerLayout& layout);
-    int layoutPager(const UsagePagerLayout& layout, int prevId, int nextId, int slotId, int* slotPages);
     void loadUsagePage(bool forcePaint = true);
     void scrollUsageTo(int position);
     void layoutUsagePage();

@@ -206,10 +206,6 @@ void WindowController::loadModelSelection(HWND) {
 // ===== 模型管理页（运行总览下方） =====
 void WindowController::createModelsPageControls() {
     makeControl(pageModels_, L"刷新目录", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY, IDC_MOD_REFRESH);
-    makeControl(pageModels_, L"上一页", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY, IDC_MOD_PREV);
-    makeControl(pageModels_, L"下一页", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY, IDC_MOD_NEXT);
-    for (int i = 0; i < 7; ++i)
-        makeControl(pageModels_, L"", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY, IDC_MOD_SLOT0 + i);
     for (int i = 0; i < MOD_PAGE_SIZE; ++i)
         makeControl(pageModels_, L"", WS_VISIBLE | BS_OWNERDRAW | BS_NOTIFY, IDC_MOD_TOGGLE + i);
     refreshModelsPage();
@@ -221,11 +217,12 @@ void WindowController::layoutModelsPage() {
     place(pageModels_, GetDlgItem(pageModels_, IDC_MOD_REFRESH), { w - 148, 90, 100, 36 });
 
     const int pageSize = modelVisibleRows(h);
-    const int pages = std::max(1, (static_cast<int>(modelPageRows_.size()) + pageSize - 1) / pageSize);
-    modelPage_ = std::clamp(modelPage_, 0, pages - 1);
+    const int maxScroll = std::max(0, static_cast<int>(modelPageRows_.size()) - pageSize);
+    modelScroll_ = std::clamp(modelScroll_, 0, maxScroll);
+    if (modelDragging_ && maxScroll == 0) SendMessageW(pageModels_, WM_CANCELMODE, 0, 0);
     const ModelTableLayout table(w);
     for (int i = 0; i < MOD_PAGE_SIZE; ++i) {
-        int rowIndex = modelPage_ * pageSize + i;
+        int rowIndex = modelScroll_ + i;
         bool exists = i < pageSize && rowIndex < static_cast<int>(modelPageRows_.size());
         const int y = ModelTableLayout::top + i * ModelTableLayout::rowHeight;
         HWND sw = GetDlgItem(pageModels_, IDC_MOD_TOGGLE + i);
@@ -233,11 +230,16 @@ void WindowController::layoutModelsPage() {
                                  table.edge[5] - table.edge[4] - 16, 28 });
         ShowWindow(sw, exists ? SW_SHOW : SW_HIDE);
     }
-    UsagePagerLayout pager{
-        pageModels_, modelPage_, pages, w, h, dpi::forWindow(pageModels_),
-        modelPageRows_.empty(), modelPage_ + 1 < pages
-    };
-    modelPagerX_ = layoutPager(pager, IDC_MOD_PREV, IDC_MOD_NEXT, IDC_MOD_SLOT0, modelSlotPage_);
+}
+
+void WindowController::scrollModelsTo(int position) {
+    if (!pageModels_) return;
+    const int pageSize = modelVisibleRows(logicalHeight(pageModels_));
+    const int maxScroll = std::max(0, static_cast<int>(modelPageRows_.size()) - pageSize);
+    const int next = std::clamp(position, 0, maxScroll);
+    if (next == modelScroll_) return;
+    modelScroll_ = next;
+    refreshModelsPage();
 }
 
 void WindowController::refreshModelsPage() {
@@ -253,13 +255,13 @@ void WindowController::refreshModelsPage() {
     modelPayIdentityOnModels_ = AccountPool::instance().payIdentityForDisplay();
 
     const int pageSize = modelVisibleRows(logicalHeight(pageModels_));
-    const int pages = std::max(1, (static_cast<int>(modelPageRows_.size()) + pageSize - 1) / pageSize);
-    modelPage_ = std::clamp(modelPage_, 0, pages - 1);
+    const int maxScroll = std::max(0, static_cast<int>(modelPageRows_.size()) - pageSize);
+    modelScroll_ = std::clamp(modelScroll_, 0, maxScroll);
 
     enableControl(GetDlgItem(pageModels_, IDC_MOD_REFRESH), acc != nullptr);
 
     for (int i = 0; i < MOD_PAGE_SIZE; ++i) {
-        int idx = modelPage_ * pageSize + i;
+        int idx = modelScroll_ + i;
         bool exists = i < pageSize && idx < static_cast<int>(modelPageRows_.size());
         HWND sw = GetDlgItem(pageModels_, IDC_MOD_TOGGLE + i);
         if (!exists) {
@@ -308,7 +310,7 @@ void WindowController::paintModelsPage(Canvas& dc, int w, int h) {
 
     // 列表卡片
     const int listY = 156;
-    const int listH = std::max(280, h - listY - 100);
+    const int listH = std::max(280, h - listY - 32);
     paintPanel(dc, 32, listY, w - 64, listH);
     const ModelTableLayout table(w);
     const wchar_t* headings[] = { L"模型", L"思考强度", L"当前倍率", L"账号可用性", L"启用" };
@@ -328,7 +330,7 @@ void WindowController::paintModelsPage(Canvas& dc, int w, int h) {
 
     const int pageSize = modelVisibleRows(h);
     for (int i = 0; i < pageSize; ++i) {
-        int idx = modelPage_ * pageSize + i;
+        int idx = modelScroll_ + i;
         if (idx >= static_cast<int>(modelPageRows_.size())) break;
         const auto& m = modelPageRows_[idx];
         const int y = ModelTableLayout::top + i * ModelTableLayout::rowHeight;
@@ -386,42 +388,23 @@ void WindowController::paintModelsPage(Canvas& dc, int w, int h) {
         }
     }
 
-    const int pages = std::max(1, (static_cast<int>(modelPageRows_.size()) + pageSize - 1) / pageSize);
-    wchar_t pageInfo[96]{};
-    swprintf(pageInfo, 96, L"第 %d / %d 页 · 共 %d 个模型", modelPage_ + 1, pages, static_cast<int>(modelPageRows_.size()));
-    dc.text(pageInfo, { modelPagerX_ - 240, pagerY(h), 224, 34 }, FBody, C_MUTED, { TextAlign::Right });
+    const auto bar = modelScrollbar(w, h, static_cast<int>(modelPageRows_.size()), modelScroll_);
+    if (bar.maxScroll > 0 && bar.track.h > 0) {
+        dc.roundRect(bar.track, 4, C_BORDER);
+        dc.roundRect(bar.thumb, 4, modelDragging_ ? C_ACCENT : C_BAR_MUTED);
+    }
 }
 
 bool WindowController::modelsCommand(int id, int code, HWND) {
     if (code != BN_CLICKED) return false;
-    const int pageSize = modelVisibleRows(logicalHeight(pageModels_));
     if (id == IDC_MOD_REFRESH) {
         modelPageMessage_ = "正在请求刷新上游模型目录…";
         ModelCatalog::instance().requestRefresh();
         refreshModelsPage();
         return true;
     }
-    if (id == IDC_MOD_PREV) {
-        modelPage_ = std::max(0, modelPage_ - 1);
-        refreshModelsPage();
-        return true;
-    }
-    if (id == IDC_MOD_NEXT) {
-        const int pages = std::max(1, (static_cast<int>(modelPageRows_.size()) + pageSize - 1) / pageSize);
-        modelPage_ = std::min(pages - 1, modelPage_ + 1);
-        refreshModelsPage();
-        return true;
-    }
-    if (id >= IDC_MOD_SLOT0 && id < IDC_MOD_SLOT0 + 7) {
-        int page = modelSlotPage_[id - IDC_MOD_SLOT0];
-        if (page > 0) {
-            modelPage_ = page - 1;
-            refreshModelsPage();
-        }
-        return true;
-    }
     if (id >= IDC_MOD_TOGGLE && id < IDC_MOD_TOGGLE + MOD_PAGE_SIZE) {
-        int idx = modelPage_ * pageSize + (id - IDC_MOD_TOGGLE);
+        int idx = modelScroll_ + (id - IDC_MOD_TOGGLE);
         if (idx >= 0 && idx < static_cast<int>(modelPageRows_.size())) {
             const auto& m = modelPageRows_[idx];
             auto& cfg = Config::instance();

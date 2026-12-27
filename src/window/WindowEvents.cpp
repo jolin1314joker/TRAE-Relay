@@ -40,76 +40,105 @@ LRESULT WindowController::handlePageMessage(HWND hwnd, UINT msg, WPARAM wp, LPAR
             return 0;
         }
         if (page == PAGE_CREDENTIALS && !credentialRows_.empty()) {
-            const int pageSize = credVisibleRows(logicalHeight(hwnd));
-            const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
-            const int next = std::clamp(credentialPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
-            if (next != credentialPage_) {
-                releaseCredentialNameFocus(hwnd, hwnd);
-                credentialPage_ = next;
-                refreshCredentialsPage();
-            }
+            scrollCredentialsTo(credentialScroll_ + (delta > 0 ? -2 : 2));
             return 0;
         }
         if (page == PAGE_MODELS && !modelPageRows_.empty()) {
-            const int pageSize = modelVisibleRows(logicalHeight(hwnd));
-            const int pages = std::max(1, ((int)modelPageRows_.size() + pageSize - 1) / pageSize);
-            const int next = std::clamp(modelPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
-            if (next != modelPage_) {
-                modelPage_ = next;
-                refreshModelsPage();
-            }
+            scrollModelsTo(modelScroll_ + (delta > 0 ? -2 : 2));
             return 0;
         }
         break;
     }
     case WM_LBUTTONDOWN: {
-        if (page == PAGE_CREDENTIALS) {
-            releaseCredentialNameFocus(hwnd, hwnd);
-            return 0;
+        if (page == PAGE_CREDENTIALS) releaseCredentialNameFocus(hwnd, hwnd);
+        bool isScrollable = (page == PAGE_USAGE || page == PAGE_CREDENTIALS || page == PAGE_MODELS);
+        if (!isScrollable) break;
+        const int w = logicalWidth(hwnd), h = logicalHeight(hwnd);
+        ListScrollbar bar;
+        int visible = 1;
+        bool* dragging = nullptr;
+        int* dragOffset = nullptr;
+        auto scrollTo = [&](int pos) {
+            if (page == PAGE_USAGE) scrollUsageTo(pos);
+            else if (page == PAGE_CREDENTIALS) scrollCredentialsTo(pos);
+            else scrollModelsTo(pos);
+        };
+        int curScroll = 0;
+        if (page == PAGE_USAGE) {
+            bar = usageScrollbar(w, h, static_cast<int>(usageRows_.size()), usageScroll_);
+            visible = usageVisibleRows(h); dragging = &usageDragging_; dragOffset = &usageDragOffset_; curScroll = usageScroll_;
+        } else if (page == PAGE_CREDENTIALS) {
+            bar = credScrollbar(w, h, static_cast<int>(credentialRows_.size()), credentialScroll_);
+            visible = credVisibleRows(h); dragging = &credentialDragging_; dragOffset = &credentialDragOffset_; curScroll = credentialScroll_;
+        } else {
+            bar = modelScrollbar(w, h, static_cast<int>(modelPageRows_.size()), modelScroll_);
+            visible = modelVisibleRows(h); dragging = &modelDragging_; dragOffset = &modelDragOffset_; curScroll = modelScroll_;
         }
-        if (page != PAGE_USAGE) break;
-        const auto bar = usageScrollbar(logicalWidth(hwnd), logicalHeight(hwnd),
-            static_cast<int>(usageRows_.size()), usageScroll_);
         const UINT dpiValue = dpi::forWindow(hwnd);
         const int x = MulDiv(GET_X_LPARAM(lp), 96, dpiValue);
         const int y = MulDiv(GET_Y_LPARAM(lp), 96, dpiValue);
-        // 视觉宽度 8 DIP，命中区向两侧各扩 6 DIP，方便拖动。
+        // 视觉宽度 6 DIP，命中区向两侧各扩 6 DIP，方便拖动。
         if (bar.maxScroll <= 0 || x < bar.track.x - 6 || x >= bar.track.x + bar.track.w + 6 ||
-            y < bar.track.y || y >= bar.track.y + bar.track.h) break;
+            y < bar.track.y || y >= bar.track.y + bar.track.h) {
+            if (page == PAGE_CREDENTIALS) return 0;
+            break;
+        }
         if (y >= bar.thumb.y && y < bar.thumb.y + bar.thumb.h) {
-            usageDragOffset_ = y - bar.thumb.y;
-            usageDragging_ = true;
+            *dragOffset = y - bar.thumb.y;
+            *dragging = true;
             SetCapture(hwnd);
             InvalidateRect(hwnd, nullptr, FALSE);
         } else {
-            const int step = usageVisibleRows(logicalHeight(hwnd));
-            scrollUsageTo(usageScroll_ + (y < bar.thumb.y ? -step : step));
+            scrollTo(curScroll + (y < bar.thumb.y ? -visible : visible));
         }
         return 0;
     }
-    case WM_MOUSEMOVE:
-        if (page == PAGE_USAGE && usageDragging_) {
-            const auto bar = usageScrollbar(logicalWidth(hwnd), logicalHeight(hwnd),
-                static_cast<int>(usageRows_.size()), usageScroll_);
+    case WM_MOUSEMOVE: {
+        bool* dragging = (page == PAGE_USAGE) ? &usageDragging_
+            : (page == PAGE_CREDENTIALS) ? &credentialDragging_
+            : (page == PAGE_MODELS) ? &modelDragging_ : nullptr;
+        if (dragging && *dragging) {
+            const int w = logicalWidth(hwnd), h = logicalHeight(hwnd);
+            ListScrollbar bar;
+            int dragOffset = 0;
+            if (page == PAGE_USAGE) {
+                bar = usageScrollbar(w, h, static_cast<int>(usageRows_.size()), usageScroll_);
+                dragOffset = usageDragOffset_;
+            } else if (page == PAGE_CREDENTIALS) {
+                bar = credScrollbar(w, h, static_cast<int>(credentialRows_.size()), credentialScroll_);
+                dragOffset = credentialDragOffset_;
+            } else {
+                bar = modelScrollbar(w, h, static_cast<int>(modelPageRows_.size()), modelScroll_);
+                dragOffset = modelDragOffset_;
+            }
             const int travel = bar.track.h - bar.thumb.h;
             const int y = MulDiv(GET_Y_LPARAM(lp), 96, dpi::forWindow(hwnd));
-            if (travel > 0)
-                scrollUsageTo(MulDiv(std::clamp(y - usageDragOffset_ - bar.track.y, 0, travel), bar.maxScroll, travel));
+            if (travel > 0) {
+                const int next = MulDiv(std::clamp(y - dragOffset - bar.track.y, 0, travel), bar.maxScroll, travel);
+                if (page == PAGE_USAGE) scrollUsageTo(next);
+                else if (page == PAGE_CREDENTIALS) scrollCredentialsTo(next);
+                else scrollModelsTo(next);
+            }
             return 0;
         }
         break;
+    }
     case WM_SHOWWINDOW:
         if (wp) break;
         [[fallthrough]];
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
-    case WM_CANCELMODE:
-        if (page == PAGE_USAGE && usageDragging_) {
-            usageDragging_ = false;
+    case WM_CANCELMODE: {
+        bool* dragging = (page == PAGE_USAGE) ? &usageDragging_
+            : (page == PAGE_CREDENTIALS) ? &credentialDragging_
+            : (page == PAGE_MODELS) ? &modelDragging_ : nullptr;
+        if (dragging && *dragging) {
+            *dragging = false;
             if (GetCapture() == hwnd) ReleaseCapture();
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         break;
+    }
     case WM_COMMAND:
     case WM_NOTIFY:
     case WM_DRAWITEM:
@@ -141,14 +170,7 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         short delta = GET_WHEEL_DELTA_WPARAM(wp);
         if (!delta) break;
         if (activePage_ == PAGE_CREDENTIALS && !credentialRows_.empty()) {
-            const int pageSize = credVisibleRows(logicalHeight(pageCredentials_));
-            const int pages = std::max(1, ((int)credentialRows_.size() + pageSize - 1) / pageSize);
-            const int next = std::clamp(credentialPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
-            if (next != credentialPage_) {
-                releaseCredentialNameFocus(pageCredentials_, pageCredentials_);
-                credentialPage_ = next;
-                refreshCredentialsPage();
-            }
+            scrollCredentialsTo(credentialScroll_ + (delta > 0 ? -2 : 2));
             return 0;
         }
         if (activePage_ == PAGE_USAGE && !usageRows_.empty()) {
@@ -156,13 +178,7 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             return 0;
         }
         if (activePage_ == PAGE_MODELS && !modelPageRows_.empty()) {
-            const int pageSize = modelVisibleRows(logicalHeight(pageModels_));
-            const int pages = std::max(1, ((int)modelPageRows_.size() + pageSize - 1) / pageSize);
-            const int next = std::clamp(modelPage_ + (delta > 0 ? -1 : 1), 0, pages - 1);
-            if (next != modelPage_) {
-                modelPage_ = next;
-                refreshModelsPage();
-            }
+            scrollModelsTo(modelScroll_ + (delta > 0 ? -2 : 2));
             return 0;
         }
         break;
@@ -272,18 +288,6 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 if (def->kind == Ck::NavTab) state.selected = def->page == activePage_;
                 else if (def->kind == Ck::EffortBtn) state.selected = effortFromId(id) == effort_;
                 else if (def->kind == Ck::Check) state.checked = isChecked(id);
-                else if (def->kind == Ck::PagerSlot) {
-                    if (def->page == PAGE_CREDENTIALS) {
-                        int page = credentialSlotPage_[id - IDC_CRED_SLOT0];
-                        state.selected = page > 0 && page - 1 == credentialPage_;
-                    } else if (def->page == PAGE_MODELS) {
-                        int page = modelSlotPage_[id - IDC_MOD_SLOT0];
-                        state.selected = page > 0 && page - 1 == modelPage_;
-                    } else {
-                        int page = pagerSlotPage_[id - IDC_PAGER_SLOT0];
-                        state.selected = page > 0 && page - 1 == usagePageIdx_;
-                    }
-                }
             }
             drawOwnerButton(draw, state);
         }
@@ -307,18 +311,6 @@ LRESULT WindowController::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             return 0;
         }
         if (def && def->kind == Ck::NavTab && code == BN_CLICKED) setPage(def->page);
-        else if (id == IDC_BTN_PAGE_PREV && code == BN_CLICKED) {
-            if (usagePageIdx_ > 0) { usagePageIdx_--; usageScroll_ = 0; loadUsagePage(); }
-        } else if (id == IDC_BTN_PAGE_NEXT && code == BN_CLICKED) {
-            if (usageHasMore_) { usagePageIdx_++; usageScroll_ = 0; loadUsagePage(); }
-        } else if (def && def->kind == Ck::PagerSlot && code == BN_CLICKED) {
-            const int pageNumber = pagerSlotPage_[id - IDC_PAGER_SLOT0];
-            if (pageNumber > 0 && pageNumber - 1 != usagePageIdx_) {
-                usagePageIdx_ = pageNumber - 1;
-                usageScroll_ = 0;
-                loadUsagePage();
-            }
-        }
         else if ((id == IDC_BTN_COPYURL || id == IDC_BTN_COPY) && code == BN_CLICKED) {
             if (id == IDC_BTN_COPY && !applyApiKeyEdit(hwnd)) return 0;
             std::wstring payload = id == IDC_BTN_COPYURL ? baseUrlText() : toWide(cfg.apiKey);

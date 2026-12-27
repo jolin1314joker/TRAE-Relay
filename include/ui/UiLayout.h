@@ -9,26 +9,27 @@ namespace ui::visual {
 R editCtrl(R box);
 R comboCtrl(R box, int dropH);
 
-// 使用记录行几何（行区顶部/行高/可见行数）：表格绘制、TOKEN 列、滚轮步进三处同源
+// 列表行几何（行区顶部/行高/可见行数）：绘制、滚动条、滚轮步进同源
 constexpr int kUsageTop = 126;
 constexpr int kUsageRowH = 48;
-constexpr int kUsagePageSize = 20;
 int usageVisibleRows(int height);
-struct UsageScrollbar {
+struct ListScrollbar {
     R track{}, thumb{};
     int maxScroll = 0;
 };
-UsageScrollbar usageScrollbar(int width, int height, int rowCount, int scroll);
-// 凭据管理列表分页几何（行区顶部/行高/每页可见行数同源，底部与使用记录和侧栏对齐）
+using UsageScrollbar = ListScrollbar;
+ListScrollbar listScrollbar(int width, int top, int bottom, int visible, int rowCount, int scroll);
+ListScrollbar usageScrollbar(int width, int height, int rowCount, int scroll);
+// 凭据管理列表几何（行区顶部/行高/可见行数同源，底部与使用记录和侧栏对齐）
 constexpr int kCredListTop = 286;
 constexpr int kCredRowH = 56;
 int credVisibleRows(int height);
-// 模型管理列表分页几何（行区顶部/行高/每页可见行数同源，底部与使用记录和侧栏对齐）
+ListScrollbar credScrollbar(int width, int height, int rowCount, int scroll);
+// 模型管理列表几何（行区顶部/行高/可见行数同源，底部与使用记录和侧栏对齐）
 constexpr int kModelListTop = 200;
 constexpr int kModelRowH = 54;
 int modelVisibleRows(int height);
-// 分页条（‹ 槽×7 ›）纵坐标：装载布局与"第 x/y 页"信息文字同源
-int pagerY(int height);
+ListScrollbar modelScrollbar(int width, int height, int rowCount, int scroll);
 struct UsageCols {
     int x[6];
     int w[6];

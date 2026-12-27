@@ -6,7 +6,7 @@
 namespace ui::visual {
 struct UsageTableView {
     const std::vector<UsageRecord>& rows;
-    int scroll, pageIndex, totalPages, pagerX;
+    int scroll;
     bool empty;
     bool dragging = false;
 };

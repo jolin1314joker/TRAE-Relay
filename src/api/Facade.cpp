@@ -580,7 +580,7 @@ static void handleChatCompletions(const HttpRequest& req, HttpResponseWriter& w)
             if (inT || outT) {
                 int ms = (int)std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - usageStart).count();
-                AccountPool::instance().usageRecordPending(acc, caps, "/v1/chat/completions", inT, outT, cacheT, ms, ttftMs);
+                AccountPool::instance().usageRecordPending(acc, caps, "/v1/chat/completions", inT, outT, cacheT, ms, ttftMs, rs.effort);
             }
         }
         AccountPool::instance().release(acc, ok, ok ? 0 : r.code);

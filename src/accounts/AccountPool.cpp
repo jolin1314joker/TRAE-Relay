@@ -494,12 +494,14 @@ static void usageAppendLine(const UsageRecord& r) {
                      "{\"ts\":\"%s\",\"account\":\"%s\",\"model\":\"%s\",\"ep\":\"%s\","
                      "\"in\":%lld,\"out\":%lld,"
                      "\"cache\":%lld,\"before\":%.2f,\"after\":%.2f,\"delta\":%.4f,"
-                     "\"known\":%s,\"merged\":%s,\"ms\":%d,\"ttft_ms\":%d,\"ok\":%s,\"enterprise\":%s}\n",
+                     "\"known\":%s,\"merged\":%s,\"ms\":%d,\"ttft_ms\":%d,\"ok\":%s,\"enterprise\":%s,"
+                     "\"effort\":\"%s\"}\n",
                      tsbuf, usageJsonEscape(r.account).c_str(), usageJsonEscape(r.model).c_str(),
                      usageJsonEscape(r.endpoint).c_str(),
                      r.in, r.out, r.cache, r.creditsBefore, r.creditsAfter, r.creditsDelta,
                      r.creditsKnown ? "true" : "false", r.merged ? "true" : "false",
-                     r.ms, r.ttftMs, r.ok ? "true" : "false", r.enterprise ? "true" : "false");
+                     r.ms, r.ttftMs, r.ok ? "true" : "false", r.enterprise ? "true" : "false",
+                     usageJsonEscape(r.reasoningEffort).c_str());
     if (n <= 0) return;
     char day[16]{};
     strftime(day, sizeof(day), "%Y%m%d", &local);
@@ -530,7 +532,7 @@ static bool usageParseTs(const std::string& s, time_t& out) {
 void AccountPool::usageRecordPending(std::shared_ptr<Account> acc, const ModelCaps& model,
                                      const std::string& endpoint,
                                      long long inTok, long long outTok, long long cacheTok, int ms,
-                                     int ttftMs) {
+                                     int ttftMs, const std::string& reasoningEffort) {
     if (!acc) return;
     UsageRecord r;
     r.ts = time(nullptr);
@@ -542,6 +544,7 @@ void AccountPool::usageRecordPending(std::shared_ptr<Account> acc, const ModelCa
     r.cache = cacheTok;
     r.ms = ms;
     r.ttftMs = ttftMs;
+    r.reasoningEffort = reasoningEffort;
     if (acc->auth.isSaas()) { r.enterprise = true; usageAppend(r); return; }
     std::lock_guard<std::mutex> lk(m_usageMtx);
     m_usagePending.push_back({ std::move(acc), std::move(r) });
@@ -587,6 +590,7 @@ static bool usageParseLine(const std::string& line, UsageRecord& r) {
     r.ms = (int)j.get("ms", Json((double)0)).asDouble(0);
     r.ttftMs = (int)j.get("ttft_ms", Json((double)0)).asDouble(0);
     r.ok = j.get("ok", Json(true)).asBool(true);
+    r.reasoningEffort = j.get("effort", Json("")).asString();
     return true;
 }
 
