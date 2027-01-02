@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TraeRelay VERSION 0.28.0 LANGUAGES CXX)
+project(TraeRelay VERSION 0.29.0 LANGUAGES CXX)
 
 set(SRC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 set(INC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -51,6 +51,7 @@ set(TRAE_SOURCES
     ${SRC}/upstream/Upstream.cpp
     ${SRC}/upstream/AgentV3.cpp
     ${SRC}/upstream/UpstreamSolo.cpp
+    ${SRC}/upstream/UpstreamV5.cpp
     ${SRC}/common/Crypto.cpp
     ${SRC}/common/Http.cpp
     ${SRC}/common/HttpServer.cpp

@@ -746,6 +746,7 @@ void responsesHandle(const HttpRequest& req, HttpResponseWriter& w) {
     UpResult r = runChatPipeline(
         *acc, caps, rs, upstreamMessages, tools,
         [&](const UpEvent& e) -> bool {
+            if (e.type == UpEvent::Meta) { markTtft(); return true; }
             if (e.type == UpEvent::Reason) {
                 if (!e.text.empty()) markTtft();
                 allReason += e.text;

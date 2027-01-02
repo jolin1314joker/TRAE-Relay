@@ -199,14 +199,19 @@ void logRequestFailure(const char* endpoint, const std::string& model, const Acc
           endpoint, model.c_str(), acc.nickname.c_str(), r.httpStatus, r.code, reason.c_str());
 }
 
-// 固定使用 Raw v2 通道（/api/ide/v2/llm_raw_chat），沿用完整历史、多模态和原生工具调用。
+// 国内个人账号使用 V5；企业及国际账号保留原有通道。
 UpResult upstreamDispatch(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink) {
-    UpResult r = upstreamSolo(req, acc, caps, sink);
+    bool useV5;
+    { std::lock_guard lock(acc.refreshMtx); useV5 = !acc.auth.isSaas() && acc.editionId != "sg"; }
+    bool emitted = false;
+    auto forward = [&](const UpEvent& event) { if (event.type != UpEvent::Meta) emitted = true; return sink(event); };
+    auto run = [&] { return useV5 ? upstreamV5(req, acc, caps, forward) : upstreamSolo(req, acc, caps, forward); };
+    UpResult r = run();
     // 认证失败 → 刷新令牌后重试一次（握手期失败，尚未向下游发出事件）
-    if (!r.ok && !r.clientAborted && (r.code == 1001 || r.httpStatus == 401)) {
-        LOG_W("Raw v2 认证失败，刷新令牌后重试: %s", r.error.c_str());
+    if (!r.ok && !r.clientAborted && !emitted && (r.code == 1001 || r.httpStatus == 401)) {
+        LOG_W("%s 认证失败，刷新令牌后重试: %s", useV5 ? "V5" : "Raw v2", r.error.c_str());
         AccountPool::instance().ensureFreshToken(acc);
-        r = upstreamSolo(req, acc, caps, sink);
+        r = run();
     }
     return r;
 }

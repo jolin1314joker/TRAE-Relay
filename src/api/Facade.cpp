@@ -494,6 +494,7 @@ static void handleChatCompletions(const HttpRequest& req, HttpResponseWriter& w)
     UpResult r = runChatPipeline(
         *acc, caps, rs, messages, tools,
         [&](const UpEvent& e) -> bool {
+            if (e.type == UpEvent::Meta) { markTtft(); return true; }
             // 记录
             if (e.type == UpEvent::Text) {
                 if (!e.text.empty()) markTtft();

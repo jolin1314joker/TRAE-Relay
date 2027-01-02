@@ -6,13 +6,64 @@
 #include "common/Settings.h"
 #include "common/SseParser.h"
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <map>
+#include <regex>
 #include <thread>
 
 static const char* kSoloHost = "https://trae-api-cn.mchost.guru";
+
+// 错误信息同时进入日志和客户端。仅提取诊断字段，遇到凭据、链接或个人信息时截断。
+static std::string safeSoloDetail(std::string text) {
+    for (char& c : text)
+        if (static_cast<unsigned char>(c) < 32 || c == 127) c = ' ';
+    static const std::regex sensitive(
+        R"(authorization|bearer|cookie|password|secret|api[ _-]?key|token\b|session[ _-]?id|user[ _-]?id|https?://|sk-|eyJ|[a-z0-9_.+-]{1,64}@|[a-z0-9_./+=-]{32}|[0-9]{7}|密钥|令牌|密码)",
+        std::regex::icase);
+    std::smatch match;
+    if (std::regex_search(text, match, sensitive))
+        text = match.prefix().str() + "[已脱敏]";
+    if (text.size() > 320) {
+        size_t end = 320;
+        while (end && (text[end] & 0xc0) == 0x80) --end;
+        text.resize(end);
+        text += "...";
+    }
+    return text;
+}
+
+std::string upstreamErrorDetail(http::Stream& stream) {
+    constexpr size_t limit = 4096;
+    const std::string body = stream.readBodyPrefix(limit + 1);
+    std::string detail;
+    Json obj;
+    if (!stream.error.empty()) detail = stream.error;
+    else if (body.empty()) detail = "正文为空";
+    else if (body.size() > limit) detail = "错误正文超过 4096 字节";
+    else if (Json::parse(body, obj)) {
+        const Json* err = obj.find("error");
+        const Json& fields = err && err->isObject() ? *err : obj;
+        for (const char* key : {"code", "error_code", "type", "message", "msg", "detail", "error", "error_description"}) {
+            const Json* v = fields.find(key);
+            if (!v || (!v->isString() && !v->isInt())) continue;
+            if (!detail.empty()) detail += " ";
+            detail += std::string(key) + "=" + (v->isInt() ? v->dump() : v->asString());
+        }
+        if (detail.empty()) detail = "JSON 无错误描述";
+    } else if (body.find_first_of("{[<") != std::string::npos || body.find('\0') != std::string::npos) {
+        detail = "未识别的错误正文";
+    } else {
+        detail = body;
+    }
+
+    const auto* retry = stream.headers.get("Retry-After");
+    static const std::regex retryFormat(R"([0-9]{1,10}|[A-Za-z]{3}, \d\d [A-Za-z]{3} \d{4} \d\d:\d\d:\d\d GMT)");
+    return std::string("Retry-After=") + (!retry ? "缺失" : std::regex_match(*retry, retryFormat) ? *retry : "格式异常")
+        + " " + safeSoloDetail(detail);
+}
 
 // 每个请求使用独立会话，计费接口的会话汇总才能直接归属本次请求。
 static bool readUsageTokens(const Json& object, const char* key, long long& value) {
@@ -22,8 +73,45 @@ static bool readUsageTokens(const Json& object, const char* key, long long& valu
     return true;
 }
 
+static double readSessionCredits(const Json& session) {
+    const Json* details = session.find("usage_group_details");
+    if (details && details->isArray()) {
+        double sum = 0.0;
+        bool found = false;
+        for (size_t i = 0; i < details->size(); ++i) {
+            const Json& item = details->at(i);
+            const Json* bySource = item.find("credits_by_source");
+            if (!bySource || !bySource->isObject()) continue;
+            for (const auto& [src, val] : bySource->members()) {
+                (void)src;
+                if (val.isNumber()) {
+                    sum += val.asDouble(0.0);
+                    found = true;
+                } else if (val.isString()) {
+                    try {
+                        sum += std::stod(val.asString());
+                        found = true;
+                    } catch (...) {
+                    }
+                }
+            }
+        }
+        if (found) return sum;
+    }
+    const Json* cf = session.find("credits_float");
+    if (cf && cf->isNumber()) return cf->asDouble(0.0);
+    const Json* af = session.find("amount_float");
+    if (af && af->isNumber()) return af->asDouble(0.0);
+    return 0.0;
+}
+
 static bool applySessionCacheUsage(const Json& response, const std::string& sessionId,
-                                   Json& usage, std::string& reason) {
+                                   Json& usage, std::string& reason,
+                                   bool& estimatedFromCredits,
+                                   SessionBillingBaseline* baseline = nullptr,
+                                   const ModelCaps* caps = nullptr,
+                                   int payIdentity = -1) {
+    estimatedFromCredits = false;
     const Json* session = response.find("user_usage_group_by_session");
     if (!session || !session->isObject() ||
         session->get("session_id", Json("")).asString() != sessionId) {
@@ -35,28 +123,76 @@ static bool applySessionCacheUsage(const Json& response, const std::string& sess
     if (!extra || !extra->isObject() ||
         !readUsageTokens(*extra, "input_token", input) ||
         !readUsageTokens(*extra, "output_token", output) ||
-        !readUsageTokens(*extra, "cache_read_token", cached) ||
-        input <= 0 || cached > input) {
+        input <= 0) {
         reason = "计费用量为空或缓存计数无效";
         return false;
     }
+    bool hasCachedField = readUsageTokens(*extra, "cache_read_token", cached);
+    for (const char* k : { "cache_read_input_tokens", "cached_tokens", "prompt_cache_hit_tokens" }) {
+        long long alt = 0;
+        if (readUsageTokens(*extra, k, alt)) {
+            hasCachedField = true;
+            if (alt > cached) cached = alt;
+        }
+    }
+    if (!hasCachedField || cached > input) {
+        reason = "计费用量为空或缓存计数无效";
+        return false;
+    }
+    const long long baseIn = baseline ? baseline->input : 0;
+    const long long baseOut = baseline ? baseline->output : 0;
+    const long long baseCache = baseline ? baseline->cached : 0;
+    const long long deltaIn = input - baseIn;
+    const long long deltaOut = output - baseOut;
+    long long deltaCache = cached - baseCache;
     long long prompt = 0, completion = 0;
     if (!readUsageTokens(usage, "prompt_tokens", prompt) ||
         !readUsageTokens(usage, "completion_tokens", completion) ||
-        input != prompt || output != completion) {
+        deltaIn <= 0 || deltaCache < 0 || deltaCache > deltaIn ||
+        deltaIn != prompt || deltaOut != completion) {
         reason = "计费用量与本次 SSE 用量不一致";
         return false;
     }
+    const double totalCredits = readSessionCredits(*session);
+    const double deltaCredits = totalCredits - (baseline ? baseline->credits : 0.0);
+    if (baseline) {
+        baseline->input = input;
+        baseline->output = output;
+        baseline->cached = cached;
+        baseline->credits = totalCredits;
+    }
     Json details = usage.get("prompt_tokens_details", Json::object());
     if (!details.isObject()) details = Json::object();
-    details.set("cached_tokens", Json(cached));
-    // 保留 SSE 的其余细分字段；cache_write_token=0 不代表没有建立缓存。
-    usage.set("prompt_tokens_details", std::move(details));
+    long long existing = details.get("cached_tokens", Json(0)).asInt(0);
+    if (deltaCache == 0 && existing <= 0 && deltaCredits > 0.0 && caps &&
+        _strnicmp(caps->configName.c_str(), "deepseek-v4.1-flash", 19) == 0) {
+        (void)payIdentity;
+        constexpr double inRate = 40.0;
+        constexpr double cacheRate = 0.8;
+        constexpr double outRate = 160.0;
+        const double est = (deltaIn * inRate + deltaOut * outRate - deltaCredits * 1e6) / (inRate - cacheRate);
+        if (est >= 64.0) {
+            long long estCached = std::llround(est);
+            if (estCached > deltaIn) estCached = deltaIn;
+            if (estCached < 0) estCached = 0;
+            deltaCache = estCached;
+            estimatedFromCredits = true;
+        }
+    }
+    // 不要用账单接口的 0 覆盖 SSE 已拿到的正值缓存命中。
+    if (deltaCache > 0 || existing <= 0) {
+        details.set("cached_tokens", Json(deltaCache));
+        // 保留 SSE 的其余细分字段；cache_write_token=0 不代表没有建立缓存。
+        usage.set("prompt_tokens_details", std::move(details));
+    }
     return true;
 }
 
-static void enrichSessionCacheUsage(const std::string& sessionId, http::Headers headers,
-                                    Json& usage) {
+void enrichSessionCacheUsage(const std::string& sessionId, http::Headers headers,
+                             Json& usage, const std::string& host,
+                             SessionBillingBaseline* baseline,
+                             const ModelCaps* caps,
+                             int payIdentity) {
     // 落账可能晚于 done：最多查三次，间隔 200/400ms，每阶段超时 800ms。
     // 总重试窗口到期后不再发起新请求；请求本身由 WinHTTP 短超时收束。
     constexpr int kAttempts = 3;
@@ -77,7 +213,7 @@ static void enrichSessionCacheUsage(const std::string& sessionId, http::Headers 
         headers.set("x-request-id", crypto::genUuid());
         ++attempts;
         auto response = http::send("POST",
-            std::string(kSoloHost) + "/api/v1/commercial/get_session_usage",
+            host + "/api/v1/commercial/get_session_usage",
             headers, body.dump(), kTimeoutMs, kTimeoutMs);
         if (!response.ok()) {
             reason = response.error.empty() ? "HTTP " + std::to_string(response.status) : response.error;
@@ -91,10 +227,12 @@ static void enrichSessionCacheUsage(const std::string& sessionId, http::Headers 
             reason = "计费接口返回无效 JSON";
             continue;
         }
-        if (applySessionCacheUsage(data, sessionId, usage, reason)) {
-            LOG_I("缓存用量回填：session=%s cached=%lld attempts=%d", sessionId.c_str(),
+        bool estimatedFromCredits = false;
+        if (applySessionCacheUsage(data, sessionId, usage, reason, estimatedFromCredits, baseline, caps, payIdentity)) {
+            LOG_I("缓存用量回填：session=%s cached=%lld%s attempts=%d", sessionId.c_str(),
                   usage.get("prompt_tokens_details", Json::object())
-                       .get("cached_tokens", Json(0)).asInt(), attempts);
+                       .get("cached_tokens", Json(0)).asInt(),
+                  estimatedFromCredits ? " (账单精度反推)" : "", attempts);
             return;
         }
     }
@@ -338,11 +476,9 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
     }
     r.httpStatus = stream->status;
     if (stream->status != 200) {
-        std::string line, errBody;
-        while (stream->readLine(line) && errBody.size() < 800) errBody += line + "\n";
         r.httpStatus = stream->status;
         r.code = stream->status == 401 ? 1001 : 0;
-        r.error = "raw chat v2 HTTP " + std::to_string(stream->status) + ": " + errBody.substr(0, 400);
+        r.error = "raw chat v2 HTTP " + std::to_string(stream->status) + ": " + upstreamErrorDetail(*stream);
         return r;
     }
 
@@ -364,7 +500,10 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
     // 下发完整调用，与下游"完整工具事件"语义对齐。
     struct NativeTool { std::string id, name, args; };
     std::map<int, NativeTool> nativeTools;
+    bool firstTokenEmitted = false;
     auto emit = [&](UpEvent e) -> bool {
+        if (e.type == UpEvent::Text || e.type == UpEvent::Reason || e.type == UpEvent::ToolCall)
+            firstTokenEmitted = true;
         if (!sink(e)) {
             aborted = true;
             return false;
@@ -462,6 +601,12 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
             // 原生工具调用（流式增量，按 index 累积，done 时统一 flush）
             const Json* tcs = data.find("tool_calls");
             if (tcs && tcs->isArray()) {
+                if (!tcs->empty() && !firstTokenEmitted) {
+                    firstTokenEmitted = true;
+                    UpEvent meta;
+                    meta.type = UpEvent::Meta;
+                    sink(meta);
+                }
                 for (size_t i = 0; i < tcs->size(); ++i) {
                     const Json& tc = tcs->at(i);
                     int idx = (int)tc.get("index", Json((double)i)).asInt((long long)i);
@@ -562,7 +707,7 @@ UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps,
     if (personalAccount) {
         try {
             // 沿用本次上游请求的账号鉴权，在两种 API 最终 usage/使用记录之前补齐。
-            enrichSessionCacheUsage(sessionId, hd, r.usage);
+            enrichSessionCacheUsage(sessionId, hd, r.usage, kSoloHost);
         } catch (const std::exception& e) {
             LOG_W("缓存用量补查异常，保留 SSE 用量：session=%s reason=%s",
                   sessionId.c_str(), e.what());

@@ -30,6 +30,7 @@ struct Stream {
     std::string error;
     // 读一行（不含行尾 CRLF）。返回 false 表示流结束/超时/错误。
     bool readLine(std::string& line);
+    std::string readBodyPrefix(size_t maxBytes);
     void close();
     ~Stream() { close(); }
 

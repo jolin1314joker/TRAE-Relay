@@ -177,6 +177,7 @@ struct UpRequest {
     std::string model;                    // 解析后的 config_name
     std::vector<ChatMessage> messages;
     std::vector<ToolDef> tools;           // 归一化工具声明
+    std::string instructions;             // Responses 单轮指令，不进入会话缓存
     bool stream = true;
     std::string reasoningEffort;          // "" = 不设置；非空时透传 Raw v2 reasoning_effort_level
     bool maxMode = false;                 // Max / 1M 上下文
@@ -212,10 +213,26 @@ http::Headers ideHeaders(const Account& acc, const std::string& ideVersion,
 
 // Raw v2 通道实现（UpstreamSolo.cpp）
 UpResult upstreamSolo(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink);
+// 国内个人账号走 V5，每个入站请求新建 ID，并携带完整历史（UpstreamV5.cpp）
+UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink);
 // Trae CN 3.4.42 agent-v3 通道实现（AgentV3.cpp，create_agent_task）
 UpResult upstreamAgentV3(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink);
 
-// 固定走 Raw v2 通道；401/1001 时刷新令牌重试一次
+// 两种通道共用的脱敏错误正文和真实账单补查。
+struct SessionBillingBaseline {
+    long long input = 0;
+    long long output = 0;
+    long long cached = 0;
+    double credits = 0.0;
+};
+std::string upstreamErrorDetail(http::Stream& stream);
+void enrichSessionCacheUsage(const std::string& sessionId, http::Headers headers,
+                             Json& usage, const std::string& host,
+                             SessionBillingBaseline* baseline = nullptr,
+                             const ModelCaps* caps = nullptr,
+                             int payIdentity = -1);
+
+// 按账号选择通道；401/1001 时刷新令牌重试一次
 UpResult upstreamDispatch(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink);
 void logRequestFailure(const char* endpoint, const std::string& model, const Account& acc, const UpResult& result);
 

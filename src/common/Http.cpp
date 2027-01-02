@@ -244,6 +244,24 @@ struct WinHttpCtx {
             if (!pump()) return false;
         }
     }
+
+    std::string readBodyPrefix(size_t maxBytes) {
+        WinHttpSetTimeouts(hRequest, 0, 0, currentTimeout(), currentTimeout());
+        std::string out;
+        out.reserve(maxBytes < 4096 ? maxBytes : 4096);
+        while (out.size() < maxBytes) {
+            if (!plainBuf.empty()) {
+                size_t take = maxBytes - out.size();
+                if (take > plainBuf.size()) take = plainBuf.size();
+                out.append(plainBuf, 0, take);
+                plainBuf.erase(0, take);
+                gotFirst = true;
+                continue;
+            }
+            if (!pump()) break;
+        }
+        return out;
+    }
 };
 
 Response send(const std::string& method, const std::string& url,
@@ -309,6 +327,15 @@ bool Stream::readLine(std::string& line) {
     bool ok = p->ctx->readLine(line);
     if (!ok) error = p->ctx->err;
     return ok;
+}
+
+std::string Stream::readBodyPrefix(size_t maxBytes) {
+    if (!impl) return {};
+    auto* p = (StreamImpl*)impl;
+    if (!p->ctx) return {};
+    std::string out = p->ctx->readBodyPrefix(maxBytes);
+    if (!p->ctx->err.empty()) error = p->ctx->err;
+    return out;
 }
 
 void Stream::close() {
