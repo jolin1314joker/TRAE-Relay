@@ -170,15 +170,41 @@ std::string messageText(const ChatMessage& message, Account& acc, Json& images,
 
 struct V5Session {
     std::string key;
+    std::string userId;
+    std::string model;
+    bool maxMode = false;
     std::string conversationId;
     std::string contextId;
     std::string userMessageId;
     std::string agentRunId;
     Json history = Json::array();
     std::map<std::string, std::string> pendingTools; // tool_call_id -> upstream call.name
+    std::string systemHash;
+    std::string nonSystemHash;
     size_t nonSystemCount = 0;
     bool waitingToolResults = false;
     SessionBillingBaseline billing;
+};
+
+class V5AgentTypeCache {
+public:
+    static V5AgentTypeCache& instance() {
+        static V5AgentTypeCache cache;
+        return cache;
+    }
+    std::string get(const std::string& config) {
+        std::lock_guard<std::mutex> lock(m_mtx);
+        auto it = m_map.find(config);
+        return (it != m_map.end() && !it->second.empty()) ? it->second : "solo_agent_remote";
+    }
+    void set(const std::string& config, const std::string& type) {
+        if (config.empty() || (type != "solo_agent_remote" && type != "solo_agent_lite")) return;
+        std::lock_guard<std::mutex> lock(m_mtx);
+        m_map[config] = type;
+    }
+private:
+    std::mutex m_mtx;
+    std::map<std::string, std::string> m_map;
 };
 
 class V5SessionStore {
@@ -202,11 +228,13 @@ public:
         return false;
     }
 
-    bool findByToolIds(const std::vector<std::string>& ids, V5Session& out) {
+    bool findByToolIds(const std::vector<std::string>& ids, const std::string& userId,
+                       const std::string& model, bool maxMode, V5Session& out) {
         if (ids.empty()) return false;
         std::lock_guard<std::mutex> lock(m_mtx);
         for (auto it = m_items.rbegin(); it != m_items.rend(); ++it) {
             if (!it->waitingToolResults) continue;
+            if (it->userId != userId || it->model != model || it->maxMode != maxMode) continue;
             for (const auto& id : ids) {
                 if (!id.empty() && it->pendingTools.find(id) != it->pendingTools.end()) {
                     out = *it;
@@ -291,6 +319,63 @@ size_t countNonSystem(const std::vector<ChatMessage>& msgs) {
     return n;
 }
 
+void hashLenStr(std::string& buf, const std::string& s) {
+    buf += std::to_string(s.size());
+    buf += ':';
+    buf += s;
+    buf += ';';
+}
+
+void hashMessageInto(std::string& buf, const ChatMessage& m) {
+    hashLenStr(buf, m.role);
+    hashLenStr(buf, m.toolCallId);
+    hashLenStr(buf, m.toolName);
+    if (!m.parts.empty()) {
+        buf += 'P';
+        buf += std::to_string(m.parts.size());
+        buf += ':';
+        for (const auto& p : m.parts) {
+            buf += (p.type == MessagePart::Text) ? 'T' : 'I';
+            hashLenStr(buf, p.type == MessagePart::Text ? p.text : p.url);
+        }
+    } else {
+        buf += 'C';
+        hashLenStr(buf, m.content);
+    }
+    buf += 'K';
+    buf += std::to_string(m.toolCalls.size());
+    buf += ':';
+    for (const auto& tc : m.toolCalls) {
+        hashLenStr(buf, tc.id);
+        hashLenStr(buf, tc.name);
+        hashLenStr(buf, tc.arguments);
+    }
+    buf += '\n';
+}
+
+std::string computeSystemHash(const UpRequest& req) {
+    std::string buf;
+    hashLenStr(buf, req.instructions);
+    for (const auto& m : req.messages) {
+        if (m.role == "system" || m.role == "developer") {
+            hashMessageInto(buf, m);
+        }
+    }
+    return crypto::sha512Hex(buf);
+}
+
+std::string computeNonSystemPrefixHash(const std::vector<ChatMessage>& msgs, size_t count) {
+    std::string buf;
+    size_t seen = 0;
+    for (const auto& m : msgs) {
+        if (m.role == "system" || m.role == "developer") continue;
+        if (seen >= count) break;
+        hashMessageInto(buf, m);
+        ++seen;
+    }
+    return crypto::sha512Hex(buf);
+}
+
 std::vector<const ChatMessage*> trailingToolMessages(const std::vector<ChatMessage>& msgs) {
     std::vector<const ChatMessage*> out;
     for (auto it = msgs.rbegin(); it != msgs.rend(); ++it) {
@@ -302,7 +387,8 @@ std::vector<const ChatMessage*> trailingToolMessages(const std::vector<ChatMessa
 }
 
 Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
-                const std::string& conversationId, std::string& error) {
+                const std::string& conversationId, const std::string& agentType,
+                std::string& error) {
     Json imageParts = Json::array();
     std::map<std::string, size_t> uploaded;
     std::map<std::string, std::string> toolNames;
@@ -328,9 +414,9 @@ Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
             history += "Tool result (call_id=" + message.toolCallId + ", name=" + name + "): " + text;
         } else history += "User: " + text;
     }
-    std::string prompt = system;
+    std::string prompt;
     if (!req.tools.empty()) {
-        prompt += "\n\n[Tool use in this session]\n"
+        prompt += "[Tool use in this session]\n"
             "The tools of this session are loaded on demand. To use any tool, call "
             "ToolSearch({\"tool_names\":[\"<ToolName>\"]}) first, then "
             "DeferExecuteTool({\"toolName\":\"<ToolName>\",\"params\":{<arguments>}}). "
@@ -338,8 +424,9 @@ Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
             "a different form. Invoke tools through function calls; never write calls as plain text.\n";
         prompt += "Available client tools:";
         for (const auto& tool : req.tools) prompt += "\n- " + tool.name + ": " + tool.description;
+        prompt += "\n\n";
     }
-    prompt += "\n\n[Conversation history]\n" + history +
+    prompt += "[Conversation history]\n" + history +
         "\n\nContinue after the last message in this history. The assistant tool calls and "
         "tool results shown above already happened. Use any returned results to answer the "
         "current request; do not repeat a completed call unless a new call is needed.";
@@ -347,7 +434,7 @@ Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
         "run_context":{
             "agent":{"agent_type":"solo_agent_remote","is_custom_model":false,"provider":"","mode_type":0,"config_source":1,"access_type":0},
             "capabilities":{"available_tool_list":[],"mcp_tool_names":{},"mcp_tools":[],"sub_session_agent_groups":{},"skills":[],"available_plugins":[],"connectors":[],"authorization_service_mode":"connector","supports_server_skills":true,"mcp_folder_base_path":""},
-            "base_render_context":{"render_context":{},"extra_config":{"enable_todo_list":true,"enable_core_memory":false,"enable_ask_user_question_tool_user_config":true,"enable_init_command_user_config":false,"enable_chat_memory_user_config":false,"hooks_configured":false,"enable_cloud_memory_client_config":false}},
+            "base_render_context":{"render_context":{},"extra_config":{"enable_todo_list":false,"enable_core_memory":false,"enable_ask_user_question_tool_user_config":false,"enable_init_command_user_config":false,"enable_chat_memory_user_config":false,"hooks_configured":false,"enable_cloud_memory_client_config":false}},
             "observation":{"session_type":"side_chat"},"history_message_limit":1000
         },
         "history_id_list":[],
@@ -359,6 +446,7 @@ Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
         "output_length_recovery_supported":true,"trustlayer_context":{}
     })");
     const auto config = caps.configName.empty() ? req.model : caps.configName;
+    body["run_context"]["agent"].set("agent_type", agentType);
     body["run_context"]["agent"].set("model_name", config);
     body["run_context"]["agent"].set("config_name", config);
     body["run_context"]["agent"].set("mode_type", req.maxMode ? 2 : 0);
@@ -375,8 +463,11 @@ Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
     body["turn"].set("conversation_id", conversationId);
     body["turn"].set("agent_run_id", "arun_" + hexId(10));
     Json variables = object(R"({"agent_type":"solo_agent_remote","conversation_name":"New chat","user_timezone":"Asia/Shanghai","locale":"en","system_type":"Windows","home_dir":"/root","workspace_folder":"","workspace_folders":"","workspace_path":"","project_name":"","global_rule":"","workspace_rule":"","environment_context":"","runtime_environment_context":"","response_can_be_text":true,"enable_todo_list":false})");
-    variables.set("input", prompt);
-    variables.set("raw_input", prompt);
+    variables.set("agent_type", agentType);
+    std::string promptPreview = prompt;
+    if (promptPreview.size() > 512) promptPreview.resize(utf8SafeCut(promptPreview, 512));
+    variables.set("input", promptPreview);
+    variables.set("raw_input", promptPreview);
     { std::lock_guard lock(acc.refreshMtx); variables.set("unique_user_id", acc.deviceId); }
     const time_t now = time(nullptr) + 8 * 3600;
     tm clock{};
@@ -390,6 +481,13 @@ Json newRequest(const UpRequest& req, Account& acc, const ModelCaps& caps,
     memory.set("requestId", "000000000000000000000000");
     variables.set("external_memory_context", memory.dump());
     body["run_context"]["base_render_context"]["render_context"].set("variables", variables.dump());
+    if (!system.empty()) {
+        Json rules = Json::array();
+        Json rule = object(R"({"file_path":"SYSTEM_INSTRUCTIONS.md","rule_type":"always_apply"})");
+        rule.set("content", system);
+        rules.push_back(std::move(rule));
+        body["run_context"]["base_render_context"].set("raw_rules", std::move(rules));
+    }
     if (!req.tools.empty()) {
         auto& capabilities = body["run_context"]["capabilities"];
         capabilities["available_tool_list"].push_back("ToolSearch");
@@ -520,6 +618,7 @@ Json mergeValue(Json value, const Json& next) {
 }
 
 struct Call {
+    int index = -1;
     std::string id, name;
     std::vector<std::string> pieces;
     Json arguments() const {
@@ -611,8 +710,13 @@ void addUsage(Json& total, const Json& data) {
 
 UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, const UpSink& sink) {
     auto cfg = settings::get();
+    std::string uid;
+    { std::lock_guard lock(acc.refreshMtx); uid = acc.auth.userId; }
+    const std::string configName = caps.configName.empty() ? req.model : caps.configName;
     const std::string sessionKey = computeSessionKey(req, acc, caps);
     const size_t curNonSystem = countNonSystem(req.messages);
+    const std::string curSystemHash = computeSystemHash(req);
+    const std::string curNonSysHash = computeNonSystemPrefixHash(req.messages, curNonSystem);
     const auto trailingTools = trailingToolMessages(req.messages);
     std::vector<std::string> trailingToolIds;
     trailingToolIds.reserve(trailingTools.size());
@@ -622,13 +726,29 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
 
     V5Session matchedSession;
     bool hasSession = false;
-    if (!trailingToolIds.empty() && V5SessionStore::instance().findByToolIds(trailingToolIds, matchedSession)) {
+    if (!trailingToolIds.empty() && V5SessionStore::instance().findByToolIds(trailingToolIds, uid, configName, req.maxMode, matchedSession)) {
         hasSession = true;
     } else if (V5SessionStore::instance().findByKey(sessionKey, matchedSession)) {
         hasSession = true;
     }
+    bool allowContInitial = hasSession;
+    bool forceFreshInitial = false;
+    if (hasSession) {
+        const bool prefixIntact =
+            !matchedSession.systemHash.empty() &&
+            !matchedSession.nonSystemHash.empty() &&
+            (curSystemHash == matchedSession.systemHash) &&
+            (curNonSystem >= matchedSession.nonSystemCount) &&
+            (computeNonSystemPrefixHash(req.messages, matchedSession.nonSystemCount) == matchedSession.nonSystemHash);
+        if (!prefixIntact) {
+            LOG_I("V5 检测到系统提示词或历史已变更，重建会话：config=%s", configName.c_str());
+            allowContInitial = false;
+            forceFreshInitial = true;
+        }
+    }
 
-    auto runAttempt = [&](bool allowContinuation, bool forceFreshConvId, bool& usedContinuation, bool& emittedToClient) -> UpResult {
+    auto runAttempt = [&](bool allowContinuation, bool forceFreshConvId, const std::string& agentType,
+                          bool& usedContinuation, bool& emittedToClient) -> UpResult {
         UpResult result;
         usedContinuation = false;
         emittedToClient = false;
@@ -646,7 +766,7 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
                 activeConvId = matchedSession.conversationId;
                 contextId = matchedSession.contextId;
                 history = matchedSession.history;
-                LOG_I("V5 续接(%s)：ctx=%s history_ids=%zu", mode.c_str(),
+                LOG_I("V5 续接(%s)：config=%s ctx=%s history_ids=%zu", mode.c_str(), configName.c_str(),
                       contextId.substr(0, std::min<size_t>(12, contextId.size())).c_str(),
                       history.size());
             } else if (!contErr.empty()) {
@@ -657,10 +777,11 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
 
         if (!usedContinuation) {
             activeConvId = forceFreshConvId ? hexId(16) : sessionKey.substr(0, 32);
-            body = newRequest(req, acc, caps, activeConvId, result.error);
+            body = newRequest(req, acc, caps, activeConvId, agentType, result.error);
             if (!result.error.empty()) return result;
-            LOG_I("V5 新会话：config=%s mode_type=%d effort=%s history=%zu tools=%zu",
-                  req.model.c_str(), req.maxMode ? 2 : 0, req.reasoningEffort.c_str(), req.messages.size(), req.tools.size());
+            LOG_I("V5 新会话：config=%s agent=%s mode_type=%d effort=%s history=%zu tools=%zu",
+                  configName.c_str(), agentType.c_str(), req.maxMode ? 2 : 0, req.reasoningEffort.c_str(),
+                  req.messages.size(), req.tools.size());
         }
 
         const auto userMessageId = body["turn"]["user_message_id"].asString();
@@ -679,6 +800,9 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
         } queue{acc};
 
         bool firstTokenEmitted = false;
+        bool hasOutputText = false;
+        int internalToolHops = 0;
+        int emptyToolNudges = 0;
         auto markFirstToken = [&]() {
             if (!firstTokenEmitted) {
                 firstTokenEmitted = true;
@@ -716,8 +840,10 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
             bool completed = false;
             std::string finish, status, heldReason;
             std::vector<Call> calls;
+            std::map<std::string, int> evCounts;
             SseParser parser;
             parser.setHandler([&](const std::string& event, const std::string& payload) {
+                evCounts[event]++;
                 if (event == "request_wait_in_queue" || event == "queue_begin") { queue.set(true); return true; }
                 if (event == "queue_end") { queue.set(false); return true; }
                 if (event == "output_text_delta" || event == "reasoning_delta" || event == "tool_call_delta" ||
@@ -750,17 +876,39 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
                 } else if (event == "output_text_delta") {
                     if (!heldReason.empty()) { UpEvent out; out.type = UpEvent::Reason; out.text = std::move(heldReason); heldReason.clear(); if (!emit(std::move(out))) return false; }
                     UpEvent out; out.type = UpEvent::Text; out.text = data.get("delta", Json("")).asString();
-                    if (!out.text.empty()) { markFirstToken(); return emit(std::move(out)); }
+                    if (!out.text.empty()) { hasOutputText = true; markFirstToken(); return emit(std::move(out)); }
                 } else if (event == "tool_call_delta") {
                     markFirstToken();
                     const auto id = data.get("tool_call_id", data.get("id", Json(""))).asString();
-                    auto call = std::find_if(calls.begin(), calls.end(), [&](const Call& item) { return item.id == id; });
-                    if (call == calls.end()) { calls.push_back({id, "", {}}); call = calls.end() - 1; }
-                    const auto name = data.get("tool_name", Json("")).asString();
+                    const Json* idxNode = data.find("index");
+                    const int idx = (idxNode && idxNode->isInt()) ? (int)idxNode->asInt(-1) : -1;
+                    auto call = calls.end();
+                    if (!id.empty()) {
+                        call = std::find_if(calls.begin(), calls.end(), [&](const Call& item) { return item.id == id; });
+                    }
+                    if (call == calls.end() && idx >= 0) {
+                        call = std::find_if(calls.begin(), calls.end(), [&](const Call& item) { return item.index == idx; });
+                    }
+                    if (call == calls.end() && id.empty() && idx < 0 && !calls.empty()) {
+                        call = calls.end() - 1;
+                    }
+                    if (call == calls.end()) {
+                        Call c;
+                        c.index = idx;
+                        c.id = id;
+                        calls.push_back(std::move(c));
+                        call = calls.end() - 1;
+                    } else if (call->id.empty() && !id.empty()) {
+                        call->id = id;
+                    }
+                    const auto name = data.get("tool_name", data.get("name", Json(""))).asString();
                     if (!name.empty()) call->name = name;
-                    const auto delta = data.get("arguments_delta", Json(""));
-                    if (delta.isString()) call->pieces.push_back(delta.asString());
-                    else if (delta.isObject()) call->pieces.push_back(delta.dump());
+                    const Json* deltaNode = data.find("arguments_delta");
+                    if (!deltaNode) deltaNode = data.find("arguments");
+                    if (deltaNode) {
+                        if (deltaNode->isString()) call->pieces.push_back(deltaNode->asString());
+                        else if (deltaNode->isObject()) call->pieces.push_back(deltaNode->dump());
+                    }
                 } else if (event == "token_usage") {
                     addUsage(result.usage, data);
                     AccountPool::instance().updateCreditsFromEvent(acc, data);
@@ -797,6 +945,7 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
             std::vector<UpEvent> outgoing;
             std::map<std::string, std::string> pendingTools;
             Json searches = Json::array();
+            Json internalRejects = Json::array();
             for (const auto& call : calls) {
                 auto args = call.arguments();
                 if (call.name == "ToolSearch") {
@@ -810,10 +959,29 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
                 if (name == "DeferExecuteTool") {
                     name = args.get("toolName", args.get("tool_name", args.get("name", Json("")))).asString();
                     args = args.get("params", args.get("arguments", args.get("input", Json::object())));
-                    if (args.isString()) { Json parsed; if (Json::parse(args.asString(), parsed)) args = std::move(parsed); }
+                    if (args.isString()) {
+                        const std::string& raw = args.asString();
+                        const bool blank = raw.find_first_not_of(" \t\r\n") == std::string::npos;
+                        if (blank) {
+                            args = Json::object();
+                        } else {
+                            Json parsed;
+                            if (Json::parse(raw, parsed)) args = std::move(parsed);
+                        }
+                    }
+                    if (args.isNull()) args = Json::object();
                 }
                 const auto* tool = declared(req.tools, name);
-                if (!tool || !args.isObject()) {
+                if (!tool) {
+                    Json rej = object(R"({"status":"error","is_truncated":false})");
+                    rej.set("tool_call_id", call.id.empty() ? "call_" + crypto::genUuid() : call.id);
+                    rej.set("tool_name", call.name.empty() ? name : call.name);
+                    rej.set("content", "This internal tool is not available. Use ToolSearch and DeferExecuteTool to call declared client tools, or reply directly in plain text.");
+                    internalRejects.push_back(std::move(rej));
+                    continue;
+                }
+                if (args.isNull()) args = Json::object();
+                if (!args.isObject()) {
                     result.error = "V5 返回未声明的工具或无效参数：" + name;
                     return result;
                 }
@@ -826,20 +994,57 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
                 pendingTools[out.toolId] = call.name;
                 outgoing.push_back(std::move(out));
             }
-            if (finish == "tool_calls" && !searches.empty() && outgoing.empty()) {
+            const bool canRejectInternal = !internalRejects.empty() && internalToolHops < 3;
+            if (finish == "tool_calls" && outgoing.empty() && (!searches.empty() || canRejectInternal)) {
                 if (contextId.empty()) { result.error = "V5 工具发现缺少 context_id"; return result; }
+                Json combined = Json::array();
+                for (size_t i = 0; i < searches.size(); ++i) combined.push_back(searches[i]);
+                if (canRejectInternal) {
+                    ++internalToolHops;
+                    LOG_I("V5 拒绝未声明内部工具并自动续接(%d/3)：model=%s count=%zu", internalToolHops, configName.c_str(), internalRejects.size());
+                    for (size_t i = 0; i < internalRejects.size(); ++i) combined.push_back(internalRejects[i]);
+                }
                 body.erase("run_context");
                 body.set("context_id", contextId);
                 body.set("history_id_list", history);
                 body["input"] = object(R"({"tool_results":{"materials":{"goal":{"reason":4},"session_initial_items":null}}})");
-                body["input"]["tool_results"].set("results", std::move(searches));
+                body["input"]["tool_results"].set("results", std::move(combined));
                 continue;
+            }
+            if (finish == "tool_calls" && outgoing.empty()) {
+                if (hasOutputText) {
+                    finish = "stop";
+                } else {
+                    std::string evSummary;
+                    for (const auto& [k, v] : evCounts) {
+                        if (!evSummary.empty()) evSummary += ",";
+                        evSummary += k + "=" + std::to_string(v);
+                    }
+                    LOG_W("V5 空工具调用：model=%s round=%d status=%s finish=%s heldReason=%zu events=%s",
+                          configName.c_str(), round, status.c_str(), finish.c_str(), heldReason.size(), evSummary.c_str());
+                    if (!contextId.empty() && !history.empty() && emptyToolNudges < 1) {
+                        ++emptyToolNudges;
+                        body.erase("run_context");
+                        body.set("context_id", contextId);
+                        body.set("history_id_list", history);
+                        body["input"] = object(R"({"user_message":{"messages":[],"materials":{"references":{},"chat_memory_context":{"user_profile":null,"project_memory":null,"recent_topics":[]},"goal":{"reason":4},"session_initial_items":null},"skill_list_changed":false}})");
+                        Json nudge = object(R"({"type":"text"})");
+                        nudge.set("text_content", "Please either invoke a declared client tool via ToolSearch/DeferExecuteTool or reply directly in plain text.");
+                        body["input"]["user_message"]["messages"].push_back(std::move(nudge));
+                        continue;
+                    }
+                    if (!heldReason.empty()) {
+                        finish = "stop";
+                    } else {
+                        result.error = "V5 未返回完整工具调用";
+                        return result;
+                    }
+                }
             }
             if (!heldReason.empty()) { UpEvent out; out.type = UpEvent::Reason; out.text = std::move(heldReason); if (!emit(std::move(out))) { cancel(); return result; } }
             for (auto& out : outgoing) if (!emit(std::move(out))) { cancel(); return result; }
-            if (finish == "tool_calls" && outgoing.empty()) { result.error = "V5 未返回完整工具调用"; return result; }
             result.finishReason = outgoing.empty() ? finish : "tool_calls";
-            result.model = caps.configName.empty() ? req.model : caps.configName;
+            result.model = configName;
             result.ok = true;
 
             SessionBillingBaseline billing = usedContinuation ? matchedSession.billing : SessionBillingBaseline{};
@@ -849,12 +1054,17 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
             if (!contextId.empty() && !history.empty()) {
                 V5Session next;
                 next.key = usedContinuation ? matchedSession.key : sessionKey;
+                next.userId = uid;
+                next.model = configName;
+                next.maxMode = req.maxMode;
                 next.conversationId = activeConvId;
                 next.contextId = contextId;
                 next.userMessageId = userMessageId;
                 next.agentRunId = agentRunId;
                 next.history = history;
                 next.pendingTools = std::move(pendingTools);
+                next.systemHash = curSystemHash;
+                next.nonSystemHash = curNonSysHash;
                 next.nonSystemCount = curNonSystem;
                 next.waitingToolResults = !outgoing.empty();
                 next.billing = billing;
@@ -867,13 +1077,21 @@ UpResult upstreamV5(const UpRequest& req, Account& acc, const ModelCaps& caps, c
         return result;
     };
 
+    const std::string primaryAgent = V5AgentTypeCache::instance().get(configName);
     bool usedContinuation = false, emittedToClient = false;
-    UpResult result = runAttempt(true, false, usedContinuation, emittedToClient);
+    UpResult result = runAttempt(allowContInitial, forceFreshInitial, primaryAgent, usedContinuation, emittedToClient);
     if (!result.ok && !result.clientAborted && usedContinuation && !emittedToClient) {
         V5SessionStore::instance().erase(matchedSession.key);
         V5SessionStore::instance().erase(sessionKey);
         LOG_W("V5 续接失败，回退新建会话: %s", result.error.c_str());
-        result = runAttempt(false, true, usedContinuation, emittedToClient);
+        result = runAttempt(false, true, primaryAgent, usedContinuation, emittedToClient);
+    }
+    if (!result.ok && !result.clientAborted && !usedContinuation && !emittedToClient && result.httpStatus == 400) {
+        const std::string flipped = (primaryAgent == "solo_agent_remote") ? "solo_agent_lite" : "solo_agent_remote";
+        LOG_W("V5 HTTP 400，切换 agent_type 重试：%s -> %s (%s)", primaryAgent.c_str(), flipped.c_str(), configName.c_str());
+        UpResult retry = runAttempt(false, true, flipped, usedContinuation, emittedToClient);
+        if (retry.ok) V5AgentTypeCache::instance().set(configName, flipped);
+        return retry;
     }
     return result;
 }
